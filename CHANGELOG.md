@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/gyunix/f0rg3/compare/v0.3.0...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* the app migrates its own database now ([#10](https://github.com/gyunix/f0rg3/issues/10)) ([89e8b8f](https://github.com/gyunix/f0rg3/commit/89e8b8f0b32dd9c921f2a4f117573a7e6de93de5))
+
 ## [0.3.0](https://github.com/gyunix/f0rg3/compare/v0.2.1...v0.3.0) (2026-12-15)
 
 
