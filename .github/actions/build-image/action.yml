@@ -2,21 +2,28 @@
 # on purpose: the image is a CI product, built the same way every time.
 # Want to build it locally anyway? See "The image" in DEVELOPER.md.
 #
-# This action builds the image, loads it into the local Docker, smoke tests it
-# and scans it. It never pushes. Publishing is the release workflow's job.
+# It builds the image, smoke tests it and scans it. Two flavors:
+#
+# - default: the image stays on the runner. That's for checks.
+# - push-to: the image goes to that registry by digest, with no tag, so nobody
+#   can pull it by accident. The tests then run on that exact digest. Tagging it
+#   is the release workflow's job, and only if everything here passed.
 
 name: Build image
 description: Build the distroless image, smoke test it, scan it.
 
 inputs:
-  tag:
-    description: Local tag for the built image.
-    required: true
+  push-to:
+    description: Image name to push to, untagged. Empty means build locally only.
+    default: ""
+  labels:
+    description: OCI labels to put on the image.
+    default: ""
 
 outputs:
-  dockerfile:
-    description: Path to the generated Dockerfile, for a second build that pushes.
-    value: ${{ steps.dockerfile.outputs.path }}
+  digest:
+    description: Digest of the pushed image. Empty when nothing was pushed.
+    value: ${{ steps.push.outputs.digest }}
 
 runs:
   using: composite
@@ -92,20 +99,52 @@ runs:
     - name: Set up Buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
-    - name: Build
+    - name: Build locally
+      if: inputs.push-to == ''
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
       with:
         context: .
         file: ${{ steps.dockerfile.outputs.path }}
         platforms: linux/amd64
         load: true
-        push: false
-        tags: ${{ inputs.tag }}
+        tags: f0rg3:check
+        labels: ${{ inputs.labels }}
+
+    - name: Build and push, untagged
+      id: push
+      if: inputs.push-to != ''
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+      with:
+        context: .
+        file: ${{ steps.dockerfile.outputs.path }}
+        platforms: linux/amd64
+        outputs: type=image,name=${{ inputs.push-to }},push-by-digest=true,name-canonical=true,push=true
+        sbom: true
+        provenance: mode=max
+        labels: ${{ inputs.labels }}
+
+    # From here on, everything uses this one reference. What gets tested is what ships.
+    - name: Pick the image to test
+      id: image
+      shell: bash
+      env:
+        PUSH_TO: ${{ inputs.push-to }}
+        DIGEST: ${{ steps.push.outputs.digest }}
+      run: |
+        set -euo pipefail
+        if [ -n "$PUSH_TO" ]; then
+          [ -n "$DIGEST" ] || { echo "pushed, but got no digest back"; exit 1; }
+          ref="$PUSH_TO@$DIGEST"
+          docker pull --quiet "$ref"
+        else
+          ref="f0rg3:check"
+        fi
+        echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
     - name: Smoke test
       shell: bash
       env:
-        IMAGE: ${{ inputs.tag }}
+        IMAGE: ${{ steps.image.outputs.ref }}
       run: |
         set -euo pipefail
         volume="smoke-$RANDOM"
@@ -142,7 +181,7 @@ runs:
     - name: Scan for vulnerabilities
       uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
       with:
-        image-ref: ${{ inputs.tag }}
+        image-ref: ${{ steps.image.outputs.ref }}
         version: v0.76.2
         # Fail on HIGH and CRITICAL issues that have a fix. Unfixable ones would
         # just make CI red forever for nothing.

@@ -1,85 +1,20 @@
-# Lint, types, tests, workflow audit, image check. If this is red, it's not GitHub's fault.
-#
-# Every action is pinned to a full commit SHA. Tags can be moved to point at
-# something nasty; SHAs can't. Dependabot keeps them fresh.
+# Runs the checks on pull requests. Main gets the same ones from release.yml,
+# so they don't run twice.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
 
-# Nothing by default. Each job asks for exactly what it needs.
 permissions: {}
 
+# Pushed again? Forget the old run.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Lint, types, tests
-    runs-on: ubuntu-latest
+  checks:
+    name: Checks
     permissions:
       contents: read  # checkout, nothing else
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          version: "0.13.13"
-
-      # --locked: if uv.lock is out of date, fail instead of quietly fixing it.
-      - run: uv sync --locked
-
-      - name: Lockfile is up to date
-        run: uv lock --check
-
-      - name: Known vulnerabilities
-        run: uv audit --locked --preview-features audit-command
-
-      # The same hooks you run locally. So --no-verify only buys you a few minutes.
-      - name: Hooks (lint, format, typos, the lot)
-        run: uv run pre-commit run --all-files --show-diff-on-failure
-
-      - name: Types
-        run: uv run pyright
-
-      - name: Tests
-        run: uv run pytest
-
-  workflows:
-    name: Audit workflows
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read  # checkout, nothing else
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          version: "0.13.13"
-
-      # zizmor reads our workflows and yells about the classic mistakes:
-      # unpinned actions, template injection, too many permissions...
-      - name: Audit workflows
-        run: uvx zizmor==1.33.1 --offline .github
-
-  image:
-    name: Build, test and scan the image
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read  # checkout, nothing else
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      # Build, smoke test, scan. No push: that's for releases.
-      - uses: $/.github/actions/build-image
-        with:
-          tag: f0rg3:ci
+    uses: $/.github/workflows/checks.yml
