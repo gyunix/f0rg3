@@ -151,18 +151,27 @@ runs:
         cleanup() { docker rm -f smoke >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null 2>&1 || true; }
         trap cleanup EXIT
 
+        # Locked down, like in the README: read-only disk, no Linux privileges, a cap on
+        # memory and processes. If the app stops working like this, we want to know here.
+        locked=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges
+          --memory 256m --pids-limit 100)
+
         docker volume create "$volume" >/dev/null
-        docker run --rm -v "$volume:/app/data" "$IMAGE" alembic upgrade head
-        docker run -d --name smoke -p 8000:8000 -v "$volume:/app/data" "$IMAGE" >/dev/null
+        docker run --rm "${locked[@]}" -v "$volume:/app/data" "$IMAGE" alembic upgrade head
+        docker run -d --name smoke "${locked[@]}" -p 8000:8000 -v "$volume:/app/data" "$IMAGE" >/dev/null
 
         for _ in $(seq 1 30); do
           curl -sf http://127.0.0.1:8000/health >/dev/null && break
           sleep 1
         done
         curl -sf http://127.0.0.1:8000/health
+        curl -sf http://127.0.0.1:8000/ready
         curl -sf -X POST http://127.0.0.1:8000/api/v1/items/ \
           -H 'content-type: application/json' -d '{"name": "Smoke test", "quantity": 1}'
         echo
+
+        # The Postgres driver comes with its own libpq. Check it loads without a Debian around it.
+        docker run --rm "${locked[@]}" "$IMAGE" python -c "import psycopg; print('libpq', psycopg.pq.version())"
 
         # The docs are off in the image. If Swagger answers, someone undid that.
         docs=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/docs)

@@ -34,8 +34,8 @@ uv run pyright                # types
 uv run pre-commit install     # hooks on commit, message and push. Once, then forget
 ```
 
-CI runs all of this on every PR and on main, plus a secret scan, Semgrep, a workflow audit and
-an image build. Once a week it looks again, in case the world got worse. If it's red,
+CI runs all of this on every PR and on main, plus the same tests on Postgres, a secret
+scan, Semgrep, CodeQL, a workflow audit and an image build. Once a week it looks again, in case the world got worse. If it's red,
 it's not GitHub's fault.
 
 ## Run the image
@@ -45,9 +45,16 @@ mistake: CI builds the image, nobody else. The recipe is in `.github/actions/bui
 
 ```bash
 IMAGE=ghcr.io/<owner>/<repo>:<version>
-docker run --rm -v api-data:/app/data $IMAGE alembic upgrade head   # migrate first, always
-docker run -d -p 8000:8000 -v api-data:/app/data $IMAGE             # then run
+LOCKED="--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 256m --pids-limit 100"
+docker run --rm $LOCKED -v api-data:/app/data $IMAGE alembic upgrade head   # migrate first, always
+docker run -d $LOCKED -p 8000:8000 -v api-data:/app/data $IMAGE             # then run
 ```
+
+`$LOCKED` is optional, and you should still use it. If someone gets in, there's nothing to write to
+and nothing to become.
+
+On Postgres? Drop the volume and add `-e APP_DB_URL=postgresql://user:password@host/db?connect_timeout=5`
+to both commands. `/health` says the app is alive, `/ready` says the database answers too.
 
 Logs come out as JSON. Swagger is off, strangers don't need a map. Want it anyway? Add
 `-e APP_DOCS_ENABLED=true`. The data lives in the `api-data` volume. Don't lose it.
@@ -62,7 +69,7 @@ Merge it, and the image gets built, tested, scanned and published. If the checks
 
 ```
 src/f0rg3/
-  api/app.py            the app itself: create_app(), Swagger text, /health
+  api/app.py            the app itself: create_app(), Swagger text, /health, /ready
   api/routes/item.py    the item endpoints. Copy this one.
   api/deps.py           SessionDep, so endpoints get a database session
   api/responses.py      documented error responses (NOT_FOUND, VALIDATION_ERROR)
