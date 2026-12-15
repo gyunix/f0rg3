@@ -1,6 +1,6 @@
 [project]
 name = "f0rg3"
-version = "0.3.0"
+version = "0.4.0"
 description = "The base of the base: a small FastAPI + SQLModel API to copy stuff from."
 readme = "README.md"
 license = "MIT"
