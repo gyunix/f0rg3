@@ -19,8 +19,8 @@ So the rules are a bit different from a normal project:
 
 Say you `POST /api/v1/items/`. Here's the trip:
 
-1. `api/app.py` built the app with `create_app()`. At startup, the lifespan checked the database is migrated.
-   If it isn't, the app doesn't start at all.
+1. `api/app.py` built the app with `create_app()`. At startup, the lifespan ran the missing
+   migrations. If that fails, the app doesn't start at all.
 2. `RequestIdMiddleware` gives the request an id and binds it to the logging context. From now on,
    every log line carries it.
 3. The router in `api/routes/item.py` matches the route. FastAPI validates the body against `ItemCreate`.
@@ -152,7 +152,8 @@ The docs are part of the product here, so they get some care:
 
 ## Database and migrations
 
-The schema belongs to Alembic. The app never creates tables.
+The schema belongs to Alembic. The app runs the missing migrations when it starts, and never
+creates a table any other way.
 
 Changing a model goes like this:
 
@@ -163,7 +164,7 @@ uv run alembic revision --autogenerate -m "add price to item"
 uv run alembic upgrade head
 ```
 
-Read the migration, seriously. Autogenerate is good, not psychic:
+Read the migration, seriously, and before you restart the app: it applies whatever it finds. Autogenerate is good, not psychic:
 
 - A renamed column shows up as drop + add, which throws the data away. Rewrite it with
   `op.alter_column(..., new_column_name=...)`.
@@ -180,10 +181,22 @@ How it's wired:
 
 The safety nets:
 
-- **At startup**: `check_database_is_migrated()` compares the database with the latest migration.
-  Behind? The app refuses to start and tells you to run `alembic upgrade head`.
+- **At startup**: `migrate_database()` runs what's missing, then `check_database_is_migrated()` compares
+  the database with the latest migration. Still not there? The app refuses to start.
 - **In tests**: `test_migrations.py` applies all migrations to a fresh database and compares the
   result with the models. Forgot to generate a migration? Red. It also checks that downgrade works.
+
+Migrating at startup, the fine print:
+
+- On Postgres, replicas take a lock. The first one migrates, the others wait, then start normally.
+- SQLite has no such lock. One replica only. Need more? That's what Postgres is for.
+- The app isn't up until the migration is done. If yours are slow, give Kubernetes a `startupProbe` on
+  `/health` with some patience, or it kills the pod in the middle.
+- The app's Postgres user needs the right to change the schema.
+- Everything runs in one transaction, so `CREATE INDEX CONCURRENTLY` won't work.
+
+One of these is a problem? Set `APP_AUTO_MIGRATE=false` and run `alembic upgrade head` yourself before
+each deploy. Forget it and the app refuses to start, which beats a 500 on the first request.
 
 Going to Postgres: change `APP_DB_URL` to `postgresql://user:password@host/db?connect_timeout=5`.
 That's it, the driver (`psycopg`) is already in there, and CI runs the tests on both. Special
@@ -273,7 +286,8 @@ Everything is in `config/settings.py`, overridable with `APP_*` env vars or a `.
 | `APP_DB_ECHO` | `false` | print every SQL query |
 | `APP_API_PREFIX` | `/api/v1` | prefix for the business routes |
 | `APP_DOCS_ENABLED` | `true` (`false` in the image) | serve Swagger, ReDoc and the OpenAPI schema |
-| `APP_CHECK_MIGRATIONS` | `true` | refuse to start on an unmigrated database |
+| `APP_AUTO_MIGRATE` | `true` | run the missing migrations at startup |
+| `APP_CHECK_MIGRATIONS` | `true` | refuse to start on an unmigrated database. `false` also turns off `APP_AUTO_MIGRATE` |
 | `APP_ALEMBIC_INI` | `alembic.ini` | where alembic.ini lives, relative to where you start the app |
 | `APP_LOG_FORMAT` | `console` | `console` or `json` |
 | `APP_LOG_LEVEL` | `INFO` | the usual levels |
@@ -332,17 +346,18 @@ What's in it:
 - Logs in JSON, Swagger off, SQLite in `/app/data` (a volume), healthcheck on `/health` done in Python.
 - Every base image is pinned by digest.
 
-Migrations don't run when the container starts. Run them as a one-off container first:
+Migrations run when the app starts, so there's nothing to do first:
 
 ```bash
-docker run --rm -v api-data:/app/data <image> alembic upgrade head
 docker run -d -p 8000:8000 -v api-data:/app/data <image>
 ```
 
-Ten replicas all migrating at once at startup is how you end up reading Postgres lock docs at 2am.
+On Kubernetes with SQLite, mount a persistent volume on `/app/data`, writable by uid 65532
+(`fsGroup: 65532`). Without it, the data leaves with the pod. Several replicas? Postgres, and read
+the fine print in "Database and migrations".
 
 The smoke test (in the action) runs everything locked down: read-only disk, no Linux capabilities,
-256 MB of memory. Same flags as in the README. It migrates a fresh volume, starts the container, checks
+256 MB of memory. Same flags as in the README. It starts the container on an empty volume, checks
 `/health` and `/ready`, creates an item, loads the Postgres driver, makes sure Swagger is off and waits for Docker's healthcheck to say `healthy`. The scan is Trivy:
 HIGH and CRITICAL issues that have a fix fail the build.
 
@@ -535,4 +550,3 @@ Things that were considered and turned down, so you don't have to think about th
   (`EXTERNAL_QUERY` to start, Datastream when it gets serious). The API never writes to two databases.
 - **`create_all()` at startup**: it can't alter existing tables, so it works great until the day it ruins everything.
 - **A Dockerfile in the repo**: the image is built by CI and only by CI. See "The image".
-- **Running migrations in the container's entrypoint**: replicas would race. One-off container instead.

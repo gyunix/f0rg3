@@ -6,17 +6,16 @@ The base of the base. A small FastAPI + SQLModel API that does one thing: CRUD o
 It's not here to impress anyone. It's here so you can copy stuff from it instead of
 googling the same five things every time you start a project.
 
-## Run it (it's three commands, you'll survive)
+## Run it (it's two commands, you'll survive)
 
 You need [uv](https://docs.astral.sh/uv/). uv takes care of Python 3.14 for you.
 
 ```bash
-uv sync                       # install everything
-uv run alembic upgrade head   # create the database
-uv run f0rg3                  # start the server
+uv sync        # install everything
+uv run f0rg3   # start the server
 ```
 
-Skipped the migration step? The app refuses to start and tells you so. Just run it.
+No database to set up: the app creates it and runs the migrations when it starts.
 
 Now open http://127.0.0.1:8000/docs. See the endpoints? Click one. Click "Execute".
 Boom, JSON. That's an API. You did it.
@@ -46,15 +45,14 @@ mistake: CI builds the image, nobody else. The recipe is in `.github/actions/bui
 ```bash
 IMAGE=ghcr.io/<owner>/<repo>:<version>
 LOCKED="--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 256m --pids-limit 100"
-docker run --rm $LOCKED -v api-data:/app/data $IMAGE alembic upgrade head   # migrate first, always
-docker run -d $LOCKED -p 8000:8000 -v api-data:/app/data $IMAGE             # then run
+docker run -d $LOCKED -p 8000:8000 -v api-data:/app/data $IMAGE
 ```
 
 `$LOCKED` is optional, and you should still use it. If someone gets in, there's nothing to write to
 and nothing to become.
 
 On Postgres? Drop the volume and add `-e APP_DB_URL=postgresql://user:password@host/db?connect_timeout=5`
-to both commands. `/health` says the app is alive, `/ready` says the database answers too.
+to the command. `/health` says the app is alive, `/ready` says the database answers too.
 
 Logs come out as JSON. Swagger is off, strangers don't need a map. Want it anyway? Add
 `-e APP_DOCS_ENABLED=true`. The data lives in the `api-data` volume. Don't lose it.
@@ -81,7 +79,7 @@ src/f0rg3/
   models/item.py        the five Item models. Copy this one too.
   models/error.py       what an error looks like
   db/session.py         the engine and get_session
-  db/migrations.py      the "is the database migrated?" check at startup
+  db/migrations.py      runs the migrations at startup, then checks they're all there
   config/settings.py    settings, read from APP_* env vars
   logging.py            structlog setup, console or JSON
 alembic/                migrations

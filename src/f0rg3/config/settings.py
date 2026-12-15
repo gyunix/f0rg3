@@ -12,7 +12,10 @@ class Settings(BaseSettings):
     # Set to true if you enjoy reading every single SQL query. Some people do.
     db_echo: bool = False
 
+    # Run the missing migrations at startup, so nobody has to remember to.
+    auto_migrate: bool = True
     # Refuse to start if the database is behind the migrations. Leave it on.
+    # Off means startup doesn't look at the database at all, so no auto_migrate either.
     check_migrations: bool = True
     # Where alembic.ini lives, relative to where you start the app (like db_url).
     alembic_ini: str = "alembic.ini"

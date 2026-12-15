@@ -25,7 +25,7 @@ The only resource is a deliberately boring `Item` (name, description, quantity).
 
 ```bash
 uv sync                               # install
-uv run alembic upgrade head           # migrate (required before starting)
+uv run alembic upgrade head           # migrate by hand (the app also does it at startup)
 uv run f0rg3                          # run on :8000 with reload
 uv run pytest                         # tests
 uv run pre-commit run --all-files     # commit hooks: gitleaks, file checks, uv-lock, ruff, zizmor, typos
@@ -45,7 +45,7 @@ src/f0rg3/
   logging.py            setup_logging(config): structlog + stdlib through one renderer (console or json)
   config/settings.py    Settings (BaseSettings, env prefix APP_), module-level `settings`
   db/session.py         module-level `engine`, get_session() dependency
-  db/migrations.py      check_database_is_migrated(db_url, alembic_ini), used at startup
+  db/migrations.py      migrate_database() then check_database_is_migrated(), both used at startup
   models/__init__.py    imports every table model (Alembic needs this)
   models/item.py        ItemBase / Item / ItemCreate / ItemRead / ItemUpdate
   models/error.py       ErrorResponse {code, detail, request_id}, FieldError, ValidationErrorResponse (+ errors)
@@ -138,7 +138,7 @@ After changing a model:
 
 **Image.**
 - **Never add a Dockerfile to the repo.** The recipe lives only in `.github/actions/build-image/action.yml`.
-- Migrations run as a one-off container, never in the entrypoint.
+- Migrations run in the app's lifespan (`migrate_database`), never in the entrypoint or `CMD`.
 - It must run with the lockdown flags of the smoke test (read-only disk, no capabilities). `/health` never touches the database, `/ready` does.
 - Swagger is off in the image (`APP_DOCS_ENABLED=false`), and the smoke test checks it.
 - Publishing never rebuilds: push by digest, test that digest, then tag it. Nothing releases before `checks.yml` is green.
@@ -172,8 +172,12 @@ preferences, no local paths, no internal URLs, no unfixed security problems. Per
 
 ## Gotchas already hit
 
-- The app refuses to start on an unmigrated database (`DatabaseNotMigratedError`). The fix is
-  `uv run alembic upgrade head`, not disabling the check. `APP_CHECK_MIGRATIONS=false` exists for edge cases only.
+- The app migrates its database at startup. With `APP_AUTO_MIGRATE=false` it only checks, and refuses to start
+  when behind (`DatabaseNotMigratedError`): run `uv run alembic upgrade head`, don't disable the check.
+  `APP_CHECK_MIGRATIONS=false` skips both. It's for tests and edge cases.
+- `migrate_database` runs everything on one connection, the one holding the Postgres advisory lock. `alembic/env.py`
+  must use it (`config.attributes["connection"]`) and skip `fileConfig`, which would replace the app's log handlers.
+- Alembic keeps its context in globals: test concurrent migrations with processes, not threads.
 - In-memory SQLite in tests needs `StaticPool` + `check_same_thread=False`. Without them, each thread gets its own empty database.
 - ruff sees the local `alembic/` folder and thinks `alembic` is first-party. `known-third-party = ["alembic"]` fixes it, so keep it.
 - Migrations import `sqlmodel.sql.sqltypes` (not plain `sqlmodel`), otherwise pyright flags `sqlmodel.sql`.

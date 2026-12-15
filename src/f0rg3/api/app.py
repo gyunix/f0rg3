@@ -13,7 +13,7 @@ from f0rg3.api.errors import NotReadyError, register_error_handlers
 from f0rg3.api.middleware import RequestIdMiddleware
 from f0rg3.api.routes import item
 from f0rg3.config.settings import Settings, settings
-from f0rg3.db.migrations import check_database_is_migrated
+from f0rg3.db.migrations import check_database_is_migrated, migrate_database
 from f0rg3.logging import setup_logging
 
 logger = structlog.get_logger(__name__)
@@ -61,10 +61,12 @@ def create_app(config: Settings = settings) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-        # We don't create tables here, Alembic owns the schema. We just check
-        # it's up to date, so a forgotten `alembic upgrade head` stops the app
-        # right away instead of showing up later as a mysterious 500.
+        # No create_all() here, Alembic owns the schema. We run the missing migrations,
+        # then check anyway: with auto_migrate off, a forgotten `alembic upgrade head`
+        # stops the app right away instead of showing up later as a mysterious 500.
         if config.check_migrations:
+            if config.auto_migrate:
+                migrate_database(config.db_url, config.alembic_ini)
             check_database_is_migrated(config.db_url, config.alembic_ini)
         yield
 

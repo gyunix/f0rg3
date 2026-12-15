@@ -1,7 +1,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import Connection, engine_from_config, pool
 from sqlmodel import SQLModel
 
 import f0rg3.models  # noqa: F401  (registers every table on SQLModel.metadata)
@@ -9,7 +9,12 @@ from f0rg3.config.settings import settings
 
 config = context.config
 
-if config.config_file_name is not None:
+# Set when the app migrates at startup (see db/migrations.py). None from the command line.
+app_connection: Connection | None = config.attributes.get("connection")
+
+# fileConfig replaces the log handlers. Fine in a terminal, but the app already set up its
+# own, and it would spend the rest of its life without JSON logs. So, hands off.
+if app_connection is None and config.config_file_name is not None:
     # disable_existing_loggers=False, or running migrations from Python (the
     # tests do) silently mutes every logger the app already created. Fun to debug.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
@@ -37,21 +42,29 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def run_migrations_on(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        render_as_batch=True,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
 def run_migrations_online() -> None:
-    """Connects to the database and actually runs the migrations."""
+    """Actually runs the migrations, on the app's connection or on a new one."""
+    if app_connection is not None:
+        run_migrations_on(app_connection)
+        return
+
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            render_as_batch=True,
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+        run_migrations_on(connection)
 
 
 if context.is_offline_mode():

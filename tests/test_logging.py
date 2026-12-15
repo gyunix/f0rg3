@@ -59,6 +59,21 @@ def test_every_log_line_is_json_and_carries_the_request_id(
     assert request_line["path"] == URL
 
 
+def test_migrating_at_startup_leaves_the_logs_alone(
+    capsys: pytest.CaptureFixture[str], database_url: str, alembic_ini: str
+) -> None:
+    # alembic.ini has its own logging config. Let it in, and the JSON is gone for good.
+    app = create_app(Settings(log_format="json", db_url=database_url, alembic_ini=alembic_ini))
+    with TestClient(app) as client:
+        client.get("/health")
+
+    captured = capsys.readouterr()
+    events = [json.loads(line)["event"] for line in captured.out.splitlines() if line]
+    assert any(event.startswith("Running upgrade") for event in events)
+    assert "request" in events
+    assert captured.err == ""
+
+
 @pytest.mark.parametrize("log_format", ["json", "console"])
 def test_tracebacks_dont_spill_local_variables(
     capsys: pytest.CaptureFixture[str], log_format: Literal["json", "console"]
