@@ -306,6 +306,7 @@ def main() -> None:
 Done. This is {name} now, and this script is gone.
 
 Try it:
+  uv run alembic upgrade head
   uv run {name}
 
 Happy? Ship it:

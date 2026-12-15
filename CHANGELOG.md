@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/gyunix/f0rg3/compare/v0.2.1...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* new projects name themselves now ([#8](https://github.com/gyunix/f0rg3/issues/8)) ([d92d6ab](https://github.com/gyunix/f0rg3/commit/d92d6abf992fa0e551eaed72fe999024f714baa8))
+
 ## [0.2.1](https://github.com/gyunix/f0rg3/compare/v0.2.0...v0.2.1) (2026-12-15)
 
 
