@@ -18,3 +18,21 @@ jobs:
     permissions:
       contents: read  # checkout, nothing else
     uses: $/.github/workflows/checks.yml
+
+  # Compares the PR with main, so it only makes sense here and not in checks.yml.
+  dependencies:
+    name: Review new dependencies
+    # Needs GitHub's dependency graph: free on public repos, paid on private ones.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read  # read the dependency changes, nothing else
+    steps:
+      # Says no to anything with a known vulnerability, or with a license that
+      # would force its own rules on every project copied from this one.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: moderate
+          allow-licenses: >-
+            MIT, MIT-0, MIT-CMU, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, ISC, PSF-2.0,
+            Python-2.0, Unlicense, CC0-1.0, MPL-2.0, LGPL-3.0-only, LGPL-3.0-or-later
