@@ -27,6 +27,7 @@ def test_wrong_method(client: TestClient) -> None:
     r = client.put(f"{BASE}/")
     assert r.status_code == 405
     assert r.json()["code"] == "method_not_allowed"
+    assert "POST" in r.headers["Allow"]
 
 
 def test_validation_error_lists_fields_without_echoing_input(client: TestClient) -> None:
