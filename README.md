@@ -121,9 +121,17 @@ Nothing personal.
 
 ## Start a new project from this
 
-It's a reference repo, not a generator. Click "Use this template" on GitHub, then follow the checklist in
-`DEVELOPER.md`, "Starting a new project from here". Renaming, resetting, GitHub settings: it's all there, in
-order. Fifteen minutes, and most of that is picking a name.
+```bash
+gh repo create shiny --template gyunix/f0rg3 --private --clone
+cd shiny
+uv run new_project.py
+```
+
+No `gh`? Click "Use this template" on GitHub, clone your new repo, and run the last line in it.
+
+It asks for a name, a description and who goes in the license. Then it renames everything, starts
+you at 0.1.0 with a migration of your own, and deletes itself. The GitHub settings are still
+on you: `DEVELOPER.md`, "Starting a new project from here".
 
 ## Want more?
 

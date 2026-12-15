@@ -69,7 +69,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "S", "PT", "LOG"]
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
-include = ["src", "tests", "alembic"]
+include = ["src", "tests", "alembic", "new_project.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

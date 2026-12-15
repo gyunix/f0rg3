@@ -472,52 +472,46 @@ The repo has a voice. Keep it.
 
 ## Starting a new project from here
 
-On GitHub, click "Use this template". You get all the files and none of the history. Then, in order.
-The examples call the project `shiny`. Lowercase letters and digits, no dash, no underscore: the same
-name is used for the package, the command and the image, and that's the only kind that works everywhere.
-
-**1. Forget our past.** Our changelog and our migrations aren't yours. From the root of your new repo:
+**1. Make your copy and run the script.** You get all the files and none of the history.
 
 ```bash
-git rm -q CHANGELOG.md alembic/versions/*.py
+gh repo create shiny --template gyunix/f0rg3 --private --clone
+cd shiny
+uv run new_project.py
 ```
 
-**2. Rename everything**, reset the version, and generate a first migration of your own:
+It asks three questions. In a hurry, or in a script? `--name`, `--description` and `--author` skip them.
+The name is lowercase letters and digits, no dash, no underscore: it's used for the package, the
+command and the Swagger title, and that's the only kind that works everywhere. The GitHub repo can be called
+something else.
+
+What it does, so you don't have to trust it blindly:
+
+- renames the package, the command and every mention of `f0rg3`;
+- puts your description in `pyproject.toml`, the README, `CLAUDE.md` and Swagger;
+- removes our changelog, our migrations and the parts of the docs about being a template;
+- resets the version to 0.1.0, updates `uv.lock` and generates a first migration;
+- adds your name to `LICENSE`. Ours stays, MIT asks for it;
+- installs the hooks, then deletes itself and its test.
+
+It doesn't commit or push. Something went wrong? It tells you how to go back.
+
+**2. Read what's left.** `SECURITY.md` lists what's missing on purpose in *our* project. Make it true for yours.
+Not meant to be shared? Then maybe MIT isn't your license either.
+
+**3. Check, commit, push.**
 
 ```bash
-git mv src/f0rg3 src/shiny
-git grep -lz f0rg3 | xargs -0 sed -i 's/f0rg3/shiny/g'   # on macOS: sed -i ''
-sed -i 's/^version = .*/version = "0.1.0"/' pyproject.toml
-echo '{".":"0.1.0"}' > .release-please-manifest.json
-uv lock && uv sync
-uv run alembic revision --autogenerate -m "first tables"
-```
-
-**3. Make it yours.** By hand, sorry:
-
-- `pyproject.toml`: the description.
-- `src/shiny/api/app.py`: the title and the description. "Proud of you, champ" maybe doesn't belong in
-  your client's API. Maybe it does. Your call.
-- `SECURITY.md`: the link, and what's missing on purpose in *your* project.
-- `LICENSE`: your name. Or another license. Or none, if it's not meant to be shared.
-- `README.md` and `CLAUDE.md`: what the project is.
-
-**4. Check, commit, push.**
-
-```bash
-uv run pre-commit install
 git add -A && uv run pre-commit run --all-files && uv run pyright && uv run pytest
 git commit -m "feat: first spark" -m "Release-As: 0.1.0"
 git push
 ```
 
-A hook changed some files and stopped? That's ruff tidying up after the new name. Run the same line again.
-
 `Release-As` makes the first release 0.1.0. Without it, release-please thinks 0.1.0 is already out.
 
-**5. The GitHub settings.** Files get copied, settings don't. See "Once, in the repo settings" above.
+**4. The GitHub settings.** Files get copied, settings don't. See "Once, in the repo settings" above.
 
-**6. Build your thing.** Copy the Item files for your first resource (README, "Add a resource"). Once you
+**5. Build your thing.** Copy the Item files for your first resource (README, "Add a resource"). Once you
 don't need them as a cheat sheet anymore, delete them and generate a migration that drops the table.
 
 ## Improving this repo
@@ -535,7 +529,8 @@ Things that would make sense one day:
 
 Things that were considered and turned down, so you don't have to think about them again:
 
-- **Copier or cookiecutter templates**: this is a repo to read and copy from, not a generator.
+- **Copier or cookiecutter templates**: with `{{ name }}` in every file, the template stops being an app you can
+  run, test and scan. `new_project.py` renames a real one instead. Moved a section it edits? Its test tells you.
 - **Writing to BigQuery from the API**: use Postgres for the API and replicate to BigQuery
   (`EXTERNAL_QUERY` to start, Datastream when it gets serious). The API never writes to two databases.
 - **`create_all()` at startup**: it can't alter existing tables, so it works great until the day it ruins everything.

@@ -5,7 +5,8 @@ Context for Claude sessions in this repo. Humans: you want DEVELOPER.md.
 ## What this repo is
 
 `f0rg3` (say "forge") is a **reference repo**: a small, complete FastAPI + SQLModel API to
-copy from when starting new projects. It is not a generator (no Copier, no cookiecutter).
+copy from when starting new projects. No Copier, no cookiecutter: it stays a real app, and
+`new_project.py` renames a fresh copy of it.
 Every pattern here is meant to be copied, so consistency and clarity matter more than features.
 The only resource is a deliberately boring `Item` (name, description, quantity). Keep it boring.
 
@@ -62,6 +63,8 @@ tests/test_app.py       health, ready, docs toggle, operation ids, migration che
 tests/test_migrations.py  migrations == models, and downgrade works
 tests/test_errors.py    error shapes: 404, 405, 422 without input, 500 without internals
 tests/test_logging.py   request id header and JSON log lines
+new_project.py          run once in a copy of the template: renames everything, then deletes itself
+tests/test_new_project.py  nothing of the template survives new_project.py (deleted with it)
 .github/actions/build-image/action.yml   THE image recipe (Dockerfile written in a heredoc), smoke test, Trivy
 .github/workflows/checks.yml    reusable: check (uv lock/audit, hooks, pyright, pytest), pytest on Postgres, zizmor, gitleaks, Semgrep, image
 .github/workflows/ci.yml        PRs: calls checks.yml, plus dependency review
@@ -190,6 +193,7 @@ preferences, no local paths, no internal URLs, no unfixed security problems. Per
 - Don't add Semgrep's `p/github-actions` pack: it flags `uses: $/...` as unpinned. zizmor covers the workflows.
 - Attestations need a public repo (or GitHub Enterprise), so `release.yml` skips that step while the repo is private.
 - `uv audit` is a preview command: it needs `--preview-features audit-command`.
+- `new_project.py` edits the docs by heading and by exact sentence. Reworded one? Update the script, `test_new_project.py` fails until you do.
 - A logging test must build its app inside the test (not in a fixture), so the handler writes to the stdout capsys watches.
 - A test that builds its own app and hits the database must override `get_session` with `fake_session`.
   Otherwise it reads the local `app.db`: green on your machine, red in CI.
