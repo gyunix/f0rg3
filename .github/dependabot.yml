@@ -1,0 +1,33 @@
+# Dependabot keeps dependencies and actions fresh, but not *too* fresh:
+# the cooldown waits a week before proposing a new version, same idea as
+# exclude-newer in pyproject.toml. Let someone else find the broken releases.
+#
+# It can't see the base image digests inside .github/actions/build-image.
+# Those get bumped by hand, see "The image" in DEVELOPER.md.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/build-image
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci(deps)"
