@@ -62,8 +62,10 @@ tests/test_migrations.py  migrations == models, and downgrade works
 tests/test_errors.py    error shapes: 404, 405, 422 without input, 500 without internals
 tests/test_logging.py   request id header and JSON log lines
 .github/actions/build-image/action.yml   THE image recipe (Dockerfile written in a heredoc), smoke test, Trivy
-.github/workflows/ci.yml        check (uv lock/audit, commit hooks, pyright, pytest), zizmor, image build
-.github/workflows/release.yml   release-please, then build + push to GHCR + attestation
+.github/workflows/checks.yml    reusable: check (uv lock/audit, hooks, pyright, pytest), zizmor, gitleaks, Semgrep, image
+.github/workflows/ci.yml        PRs: calls checks.yml
+.github/workflows/release.yml   main: checks.yml, then release-please, then publish to GHCR
+.github/workflows/weekly.yml    Mondays: checks.yml + Trivy on the last published image
 .github/dependabot.yml          uv + actions, 7-day cooldown
 release-please-config.json, .release-please-manifest.json
 ```
@@ -119,18 +121,21 @@ After changing a model:
 - Dependency floors in `pyproject.toml` stay loose (`>=X.Y`). A floor newer than 7 days won't resolve.
 - GitHub Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment, and in-repo actions use `$/`.
 - `permissions: {}` at the workflow level, commented job-level permissions, `persist-credentials: false`.
-- Base images in the recipe are pinned by digest.
+- Base images in the recipe and scanner containers in `checks.yml` are pinned by digest.
 
 **Image.**
 - **Never add a Dockerfile to the repo.** The recipe lives only in `.github/actions/build-image/action.yml`.
 - Migrations run as a one-off container, never in the entrypoint.
+- Swagger is off in the image (`APP_DOCS_ENABLED=false`), and the smoke test checks it.
+- Publishing never rebuilds: push by digest, test that digest, then tag it. Nothing releases before `checks.yml` is green.
 
 **Commits.** Conventional Commits (`feat:`, `fix:`, `chore:`...): release-please derives versions from them.
 - After the type: short, human, same tone as the comments (`ci: let the robots do the boring part`).
 - One logical step per commit. The commit-msg hook checks the format.
+- No `Co-Authored-By` line, no "generated with" line. The owner doesn't want them.
 
 **Hooks.** Never commit with `--no-verify`. Hook revs are frozen SHAs at least 7 days old.
-Keep the ruff, uv and zizmor hook versions in sync with `uv.lock`, `required-version` and `ci.yml`.
+Keep the ruff, uv, zizmor and gitleaks hook versions in sync with `uv.lock`, `required-version` and `checks.yml`.
 Deliberate typos go in `[tool.typos.default.extend-words]`.
 
 ## Writing style (important)
@@ -163,6 +168,8 @@ Deliberate typos go in `[tool.typos.default.extend-words]`.
 - The standalone Python ships pip with an old vendored setuptools that Trivy flags. The recipe deletes pip from the image.
 - release-please bumps the version in `uv.lock` through a `toml` updater whose jsonpath is
   `$.package[?(@.name.value=='f0rg3')].version`. The `.value` is required (tested against release-please 17).
+- Don't add Semgrep's `p/github-actions` pack: it flags `uses: $/...` as unpinned. zizmor covers the workflows.
+- Attestations need a public repo (or GitHub Enterprise), so `release.yml` skips that step while the repo is private.
 - `uv audit` is a preview command: it needs `--preview-features audit-command`.
 - A logging test must build its app inside the test (not in a fixture), so the handler writes to the stdout capsys watches.
 - A test that builds its own app and hits the database must override `get_session` with `fake_session`.

@@ -34,7 +34,8 @@ uv run pyright                # types
 uv run pre-commit install     # hooks on commit, message and push. Once, then forget
 ```
 
-CI runs all of this on every push, plus a workflow audit and an image build. If it's red,
+CI runs all of this on every PR and on main, plus a secret scan, Semgrep, a workflow audit and
+an image build. Once a week it looks again, in case the world got worse. If it's red,
 it's not GitHub's fault.
 
 ## Run the image
@@ -48,13 +49,14 @@ docker run --rm -v api-data:/app/data $IMAGE alembic upgrade head   # migrate fi
 docker run -d -p 8000:8000 -v api-data:/app/data $IMAGE             # then run
 ```
 
-Logs come out as JSON. The data lives in the `api-data` volume. Don't lose it.
+Logs come out as JSON. Swagger is off, strangers don't need a map. Want it anyway? Add
+`-e APP_DOCS_ENABLED=true`. The data lives in the `api-data` volume. Don't lose it.
 
 ## Releasing
 
 Write commit messages like `feat: add orders` or `fix: handle empty names`
 ([Conventional Commits](https://www.conventionalcommits.org/)). release-please opens a release PR.
-Merge it, and the image gets built, scanned and pushed. That's it, you're a release engineer now.
+Merge it, and the image gets built, tested, scanned and published. If the checks are red, nothing ships. That's it, you're a release engineer now.
 
 ## What's where
 

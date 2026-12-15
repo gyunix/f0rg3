@@ -140,7 +140,7 @@ The docs are part of the product here, so they get some care:
 - Operation ids are the function names (`create_item`, `patch_item`...) thanks to `operation_id_from_name`.
   Name your functions like you mean it, generated clients will use those names.
 - `/health` exists but is hidden from the docs (`include_in_schema=False`).
-- `APP_DOCS_ENABLED=false` turns off `/docs`, `/redoc` and `/openapi.json`. Do that in prod.
+- `APP_DOCS_ENABLED=false` turns off `/docs`, `/redoc` and `/openapi.json`. The image already does it for you.
 
 ## Database and migrations
 
@@ -210,7 +210,7 @@ What's worth testing for a new resource, roughly what `test_items.py` does:
 | pyright | types, standard mode | every push and CI |
 | pytest | the tests | every push and CI |
 | pre-commit | runs the hooks below | after `uv run pre-commit install`, and in CI |
-| GitHub Actions | see "CI" below | every push to main and every PR |
+| GitHub Actions | see "CI" below | every PR, every push to main, every Monday |
 
 The hooks, by the moment they get in your way:
 
@@ -220,8 +220,8 @@ The hooks, by the moment they get in your way:
   write like a person: `feat: press the button, get some json`.
 - **On push** (slower): pyright and pytest, with the versions from `uv.lock`.
 
-CI runs the commit hooks again on every file, so `--no-verify` only delays the bad news. One
-exception: the gitleaks hook reads staged changes, and CI has none. Locally is where it counts.
+CI runs the commit hooks again on every file, so `--no-verify` only delays the bad news. The
+gitleaks hook only reads staged changes and CI has none, so there a separate job scans the whole history.
 
 A typo you made on purpose goes in `[tool.typos.default.extend-words]`, like `quantiy`.
 
@@ -243,7 +243,7 @@ Everything is in `config/settings.py`, overridable with `APP_*` env vars or a `.
 | `APP_DB_URL` | `sqlite:///app.db` | database URL, relative to where you start the app |
 | `APP_DB_ECHO` | `false` | print every SQL query |
 | `APP_API_PREFIX` | `/api/v1` | prefix for the business routes |
-| `APP_DOCS_ENABLED` | `true` | serve Swagger, ReDoc and the OpenAPI schema |
+| `APP_DOCS_ENABLED` | `true` (`false` in the image) | serve Swagger, ReDoc and the OpenAPI schema |
 | `APP_CHECK_MIGRATIONS` | `true` | refuse to start on an unmigrated database |
 | `APP_ALEMBIC_INI` | `alembic.ini` | where alembic.ini lives, relative to where you start the app |
 | `APP_LOG_FORMAT` | `console` | `console` or `json` |
@@ -253,20 +253,40 @@ New setting? Add it to `Settings`, to `.env.example`, and to this table.
 
 ## CI
 
-Three jobs in `.github/workflows/ci.yml`, on every push to main and every PR:
+The jobs are in `.github/workflows/checks.yml`. It doesn't run by itself, three workflows call it:
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every PR | the checks |
+| `release.yml` | every push to main | the checks, then release-please, then maybe the image |
+| `weekly.yml` | Monday morning, or by hand | the checks, plus a scan of the last published image |
+
+The checks:
 
 - **Lint, types, tests**: `uv sync --locked`, `uv lock --check`, `uv audit`, the commit hooks, pyright, pytest.
 - **Audit workflows**: zizmor reads the workflows and complains about the usual GitHub Actions
   mistakes. It's clean even in `--persona=pedantic`. Keep it that way.
+- **Look for secrets**: gitleaks on the whole git history. If it finds one, revoke the secret first.
+  Deleting the line doesn't help, it's in the history.
+- **Static analysis**: Semgrep, with the Python, FastAPI and security-audit packs. The packs are
+  downloaded on each run and can't be pinned, so a new rule can turn a PR red for no fault of yours.
+  False positive? `# nosemgrep: <rule-id>` on the line, with the reason.
 - **Build, test and scan the image**: builds it, runs a smoke test, scans it. Never pushes.
+
+Why Semgrep and not CodeQL: CodeQL on a private repo is a paid GitHub feature. Once the repo is
+public it's free, so have a look then.
+
+The weekly scan exists because vulnerabilities get published whether you commit or not. When it's
+red, GitHub emails whoever last edited the schedule. Heads-up: on a public repo, GitHub turns scheduled
+workflows off after 60 days without activity. Turn it back on in the Actions tab.
 
 ## The image
 
 There's no Dockerfile in the repo. On purpose. The image is something CI produces, the same
 way every time, not something people build on their laptop with whatever they have lying around.
 
-The recipe lives in `.github/actions/build-image/action.yml`, a composite action used by both CI
-and the release. It writes the Dockerfile to a temp folder, builds, smoke tests and scans.
+The recipe lives in `.github/actions/build-image/action.yml`, a composite action used by both the
+checks and the release. It writes the Dockerfile to a temp folder, builds, smoke tests and scans.
 
 What's in it:
 
@@ -275,7 +295,7 @@ What's in it:
   `uv sync --locked --no-dev --no-editable`.
 - **Runtime stage**: `gcr.io/distroless/cc-debian13:nonroot`. No shell, no package manager,
   no curl. glibc, our Python, our venv, alembic. Runs as uid 65532.
-- Logs in JSON, SQLite in `/app/data` (a volume), healthcheck on `/health` done in Python.
+- Logs in JSON, Swagger off, SQLite in `/app/data` (a volume), healthcheck on `/health` done in Python.
 - Every base image is pinned by digest.
 
 Migrations don't run when the container starts. Run them as a one-off container first:
@@ -288,7 +308,7 @@ docker run -d -p 8000:8000 -v api-data:/app/data <image>
 Ten replicas all migrating at once at startup is how you end up reading Postgres lock docs at 2am.
 
 The smoke test (in the action) migrates a fresh volume, starts the container, checks `/health`,
-creates an item and waits for Docker's healthcheck to say `healthy`. The scan is Trivy:
+creates an item, makes sure Swagger is off and waits for Docker's healthcheck to say `healthy`. The scan is Trivy:
 HIGH and CRITICAL issues that have a fix fail the build.
 
 **Building it locally anyway** (debugging, not shipping):
@@ -333,12 +353,14 @@ With GitHub Actions:
 - `permissions: {}` at the top of every workflow, then only what each job needs, with a comment
   saying why.
 - Checkouts use `persist-credentials: false`, so the token doesn't hang around on disk.
-- zizmor audits the workflows in CI.
+- zizmor audits the workflows in CI. The gitleaks and Semgrep containers are pinned by digest.
+  Dependabot doesn't see those, so bump them by hand in `checks.yml`.
 - Dependabot updates uv dependencies and actions weekly, with a 7-day cooldown.
 - pre-commit hooks are frozen on SHAs too (`uv run pre-commit autoupdate --freeze` to update).
 
 For the image: pinned base digests, Trivy scan, SBOM and provenance from buildx, and a signed
-build provenance attestation. Check that an image really came from this repo's release workflow:
+build provenance attestation. GitHub only does attestations on public repos (or on Enterprise), so
+the release skips that one while the repo is private. Check that an image really came from this repo's release workflow:
 
 ```bash
 gh attestation verify oci://ghcr.io/<owner>/<repo>:<version> --owner <owner>
@@ -352,8 +374,15 @@ release-please does it. You just have to write decent commit messages.
    `feat: ...` bumps the minor, `fix: ...` the patch, `feat!: ...` or a `BREAKING CHANGE:` footer
    the major (well, the minor while we're in 0.x). `chore:`, `docs:`, `ci:` and friends don't release anything.
 2. release-please keeps a release PR open with the version bump and the `CHANGELOG.md` entry.
-3. Merge it. It tags, creates the GitHub release, and the `publish` job builds, smoke tests,
-   scans and pushes the image to GHCR (`X.Y.Z`, `X.Y`, `latest`, `sha-...`) with its attestation.
+3. Merge it. The checks run again on main. Green? It tags, creates the GitHub release and starts
+   the `publish` job. Red? Nothing happens, no tag, no image.
+4. `publish` pushes the image to GHCR without a tag, smoke tests and scans that exact digest, attests it,
+   then puts the tags on it (`X.Y.Z`, `X.Y`, `latest`, `sha-...`). Nothing gets rebuilt in between:
+   what was tested is what ships.
+
+If `publish` fails, the GitHub release is there but the image isn't. Network hiccup: "Re-run failed
+jobs". Actual problem: push a `fix:` and release the next version. And let a release finish before
+merging something else, or the image may be built from the newer commit.
 
 Config: `release-please-config.json` and `.release-please-manifest.json`. The version lives in
 `pyproject.toml` only. The app reads it with `importlib.metadata`, and release-please also bumps it
