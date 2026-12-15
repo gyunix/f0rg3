@@ -1,0 +1,97 @@
+// Renovate opens the update PRs. It reads places Dependabot can't: the Dockerfile hidden in
+// our action, the scanner containers, the hooks, .python-version.
+//
+// It never merges anything. You read, CI checks, you merge.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests", ":semanticCommits"],
+  timezone: "Europe/Paris",
+  schedule: ["before 8am on monday"],
+  automerge: false,
+
+  // Same idea as exclude-newer in pyproject.toml. Let someone else find the broken releases.
+  minimumReleaseAge: "7 days",
+  internalChecksFilter: "strict",
+
+  // Refreshes what our dependencies depend on. Nobody else will.
+  lockFileMaintenance: { enabled: true, schedule: ["before 8am on monday"] },
+
+  // Off by default in Renovate. Our hooks are code that runs on your laptop, so, yes please.
+  "pre-commit": { enabled: true },
+
+  customManagers: [
+    {
+      customType: "regex",
+      description: "Base images, in the Dockerfile written by build-image",
+      managerFilePatterns: ["/^\\.github/actions/build-image/action\\.yml$/"],
+      matchStrings: ["FROM (?<depName>[^\\s:@]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      datasourceTemplate: "docker",
+    },
+    {
+      customType: "regex",
+      description: "Containers started with docker run in the checks",
+      managerFilePatterns: ["/^\\.github/workflows/checks\\.yml$/"],
+      matchStrings: ["\\n {10}(?<depName>[a-z0-9./-]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\n"],
+      datasourceTemplate: "docker",
+    },
+    {
+      customType: "regex",
+      description: "zizmor, run with uvx",
+      managerFilePatterns: ["/^\\.github/workflows/checks\\.yml$/", "/^CLAUDE\\.md$/"],
+      matchStrings: ["uvx (?<depName>zizmor)==(?<currentValue>[\\d.]+)"],
+      datasourceTemplate: "pypi",
+    },
+    {
+      customType: "regex",
+      description: "uv, the version everyone has to agree on",
+      managerFilePatterns: ["/^pyproject\\.toml$/"],
+      matchStrings: ["required-version = \"==(?<currentValue>[\\d.]+)\""],
+      depNameTemplate: "astral-sh/uv",
+      datasourceTemplate: "github-releases",
+    },
+  ],
+
+  packageRules: [
+    {
+      description: "Rebuilt images keep their tag, and registries don't always say when they were pushed",
+      matchDatasources: ["docker"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+    },
+    {
+      matchManagers: ["github-actions", "custom.regex"],
+      semanticCommitType: "ci",
+    },
+    {
+      description: "The image ships with Python, and so do its security fixes. fix: means a release",
+      matchFileNames: [".python-version", ".github/actions/build-image/action.yml"],
+      matchDatasources: ["docker"],
+      semanticCommitType: "fix",
+    },
+    {
+      groupName: "python dependencies",
+      matchManagers: ["pep621"],
+    },
+    {
+      groupName: "github actions",
+      matchManagers: ["github-actions"],
+    },
+    // These live in several files and have to move together, or something goes red.
+    // Last on purpose: in Renovate, the last rule that matches wins.
+    {
+      groupName: "uv",
+      matchPackageNames: ["astral-sh/uv", "ghcr.io/astral-sh/uv", "uv", "uv_build", "uv-build", "astral-sh/uv-pre-commit"],
+    },
+    {
+      groupName: "ruff",
+      matchPackageNames: ["ruff", "astral-sh/ruff-pre-commit"],
+    },
+    {
+      groupName: "zizmor",
+      matchPackageNames: ["zizmor", "zizmorcore/zizmor-pre-commit"],
+    },
+    {
+      groupName: "gitleaks",
+      matchPackageNames: ["gitleaks/gitleaks", "ghcr.io/gitleaks/gitleaks"],
+    },
+  ],
+}
