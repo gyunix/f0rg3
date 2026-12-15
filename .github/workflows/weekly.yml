@@ -1,0 +1,71 @@
+# Code doesn't rot, but the list of known vulnerabilities grows every day.
+# So once a week we look again, even if nobody touched anything.
+#
+# Red means GitHub emails whoever last edited the schedule below. That's the alert.
+name: Weekly scan
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Monday morning. Not on the hour, everyone's on the hour.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  # What's on main today, against what we know today.
+  checks:
+    name: Checks
+    permissions:
+      contents: read  # checkout, nothing else
+    uses: $/.github/workflows/checks.yml
+
+  # What people are actually running: the last release, not main.
+  published-image:
+    name: Scan the published image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read  # find the last release
+      packages: read  # pull the image from GHCR
+    steps:
+      - name: Find the last release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [ -z "$tag" ]; then
+            echo "No release yet, nothing to scan. Ship something first."
+            exit 0
+          fi
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        if: steps.release.outputs.image != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull it
+        if: steps.release.outputs.image != ''
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: docker pull --quiet "$IMAGE"
+
+      # Same rules as in build-image. Found something? Bump what's broken with a
+      # `fix:` commit and release.
+      - name: Scan for vulnerabilities
+        if: steps.release.outputs.image != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: ${{ steps.release.outputs.image }}
+          version: v0.76.2
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
