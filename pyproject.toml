@@ -1,0 +1,80 @@
+[project]
+name = "f0rg3"
+version = "0.1.0"
+description = "The base of the base: a small FastAPI + SQLModel API to copy stuff from."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.16",
+    "fastapi>=0.160",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "sqlalchemy>=2.1",
+    "sqlmodel>=0.0.45",
+    "structlog>=26.1",
+    "uvicorn>=0.55",
+]
+
+[project.scripts]
+f0rg3 = "f0rg3.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18",
+    "pre-commit>=4.6",
+    "pyright>=1.1.410",
+    "pytest>=9.1",
+    "ruff>=0.17",
+]
+
+[tool.uv]
+# Supply chain hygiene. Each line here is cheap and blocks a real class of attack.
+#
+# Everyone runs the same uv. CI and the image pin the same version.
+required-version = "==0.13.13"
+# Don't pick up anything uploaded in the last week. Malicious releases tend to
+# get caught and yanked within days. Let someone else find out first.
+exclude-newer = "7 days"
+# Wheels only for dependencies: never run some stranger's setup.py at install time.
+no-build = true
+
+# One index, said out loud. With uv's default first-index strategy, a package
+# can't sneak in from somewhere else under a name we already use.
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+# S is the security one (what bandit does), PT is pytest manners, LOG is logging traps.
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "S", "PT", "LOG"]
+
+[tool.ruff.lint.per-file-ignores]
+# S101 bans assert. In tests, assert is kind of the whole idea.
+"tests/*" = ["S101"]
+
+[tool.pyright]
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+include = ["src", "tests", "alembic"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint.isort]
+# There's a local alembic/ folder, so ruff thinks alembic is ours. It's not.
+known-third-party = ["alembic"]
+known-first-party = ["f0rg3"]
+
+[tool.typos.default.extend-words]
+# Typos we make on purpose, to show what the API does with them.
+quantiy = "quantiy"

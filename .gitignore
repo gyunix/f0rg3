@@ -1,0 +1,11 @@
+# The usual suspects
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Local databases and secrets. If you commit your .env, I'm not mad, just disappointed.
+*.db
+.env
