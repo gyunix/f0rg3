@@ -68,6 +68,7 @@ tests/test_logging.py   request id header and JSON log lines
 .github/workflows/codeql.yml    CodeQL on PRs, main and Mondays
 .github/workflows/release.yml   main: checks.yml, then release-please, then publish to GHCR
 .github/workflows/weekly.yml    Mondays: checks.yml + Trivy on the last published image
+.github/renovate.json5          update PRs: deps, actions, hooks, images, Python
 .github/rulesets/*.json         branch and tag rules, to import by hand in the GitHub settings
 .github/dependabot.yml          uv + actions, 7-day cooldown
 release-please-config.json, .release-please-manifest.json
@@ -129,7 +130,8 @@ After changing a model:
 - Dependency floors in `pyproject.toml` stay loose (`>=X.Y`). A floor newer than 7 days won't resolve.
 - GitHub Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment, and in-repo actions use `$/`.
 - `permissions: {}` at the workflow level, commented job-level permissions, `persist-credentials: false`.
-- Base images in the recipe and scanner containers in `checks.yml` are pinned by digest.
+- Base images in the recipe and containers in `checks.yml` are pinned by `tag@digest` (Renovate needs both).
+- A new version pinned somewhere Renovate can't see needs a `customManagers` entry in `.github/renovate.json5`.
 
 **Image.**
 - **Never add a Dockerfile to the repo.** The recipe lives only in `.github/actions/build-image/action.yml`.
