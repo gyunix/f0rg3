@@ -1,0 +1,80 @@
+# Catches the dumb stuff before it becomes everyone's problem.
+# Install once with `uv run pre-commit install`. It sets up all three stages.
+# Hooks are frozen on commit SHAs, not tags: tags can be moved, SHAs can't.
+# Update with `uv run pre-commit autoupdate --freeze`.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  # Secrets go first. Once one is in the history, it's a key rotation, not an edit.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: trailing-whitespace
+
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: a4082238db3c89d91d857df2399780762c2cdf73  # frozen: 0.13.13
+    hooks:
+      - id: uv-lock
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10  # frozen: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # Same version as in ci.yml. Offline, so no token and no surprises.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--offline]
+
+  # The typos we make on purpose are listed in pyproject.toml.
+  # No auto-fix: it would happily "correct" a name you actually meant.
+  - repo: https://github.com/crate-ci/typos
+    rev: 530a344fe896d73d3051f14d9985d10463c95fba  # frozen: v1.53.0
+    hooks:
+      - id: typos
+        args: [--force-exclude]
+
+  # release-please reads commit messages to pick the next version. "stuff" isn't a version.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: 33b50eb042bee26eac0ee96ad84aa9c1b4dccdd8  # frozen: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+
+  # Too slow for every commit, so they run on push. Local hooks, so they use
+  # the versions from uv.lock and not some other copy.
+  - repo: local
+    hooks:
+      - id: pyright
+        name: pyright
+        entry: uv run --locked pyright
+        language: system
+        types_or: [python, toml]
+        pass_filenames: false
+        stages: [pre-push]
+      - id: pytest
+        name: pytest
+        entry: uv run --locked pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
