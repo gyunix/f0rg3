@@ -9,6 +9,7 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.16",
     "fastapi>=0.160",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
     "sqlalchemy>=2.1",
@@ -31,6 +32,7 @@ dev = [
     "pyright>=1.1.410",
     "pytest>=9.1",
     "ruff>=0.17",
+    "schemathesis>=4",
 ]
 
 [tool.uv]

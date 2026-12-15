@@ -17,7 +17,8 @@ if config.config_file_name is not None:
 # The URL comes from the app settings, unless someone already set one
 # (the migration test does that to point at a throwaway database).
 if not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", settings.db_url)
+    # alembic.ini treats % as special, and passwords in URLs are full of them. Hence the %%.
+    config.set_main_option("sqlalchemy.url", settings.db_url.replace("%", "%%"))
 
 target_metadata = SQLModel.metadata
 
