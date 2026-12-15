@@ -121,14 +121,9 @@ Nothing personal.
 
 ## Start a new project from this
 
-It's a reference repo, not a generator. Copy it, then:
-
-1. Rename `src/f0rg3` and every `f0rg3` import.
-2. Change `name`, `description` and the script in `pyproject.toml`, and the links in `SECURITY.md`.
-3. Delete the Item stuff you don't need: models, routes, tests, migration.
-4. Delete `alembic/versions/*` and generate a fresh first migration.
-5. Change the title and the description in `api/app.py`. "Proud of you, champ" maybe
-   doesn't belong in your client's API. Maybe it does. Your call.
+It's a reference repo, not a generator. Click "Use this template" on GitHub, then follow the checklist in
+`DEVELOPER.md`, "Starting a new project from here". Renaming, resetting, GitHub settings: it's all there, in
+order. Fifteen minutes, and most of that is picking a name.
 
 ## Want more?
 
