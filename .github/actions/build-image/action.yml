@@ -90,8 +90,8 @@ runs:
         # No curl in here, so Python does the knocking.
         HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
             CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
-        # Migrations are not run here on purpose: run `alembic upgrade head` as a
-        # one-off container before starting. Ten replicas racing to migrate is not a vibe.
+        # No migration step here: the app runs its own at startup, behind a lock, so
+        # ten replicas don't race. See db/migrations.py.
         CMD ["uvicorn", "f0rg3.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
         DOCKERFILE
         echo "path=$path" >> "$GITHUB_OUTPUT"
@@ -157,7 +157,7 @@ runs:
           --memory 256m --pids-limit 100)
 
         docker volume create "$volume" >/dev/null
-        docker run --rm "${locked[@]}" -v "$volume:/app/data" "$IMAGE" alembic upgrade head
+        # Brand new volume, no migration step: the app has to sort that out by itself.
         docker run -d --name smoke "${locked[@]}" -p 8000:8000 -v "$volume:/app/data" "$IMAGE" >/dev/null
 
         for _ in $(seq 1 30); do

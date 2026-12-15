@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from sqlmodel import SQLModel
 
 import f0rg3.models  # noqa: F401  (registers the tables)
 from f0rg3.config.settings import settings
+from f0rg3.db.migrations import check_database_is_migrated, migrate_database
 
 AlembicConfig = Callable[[str], Config]
 
@@ -41,3 +43,21 @@ def test_migrations_survive_a_percent_sign_in_the_url(
     monkeypatch.setattr(settings, "db_url", f"sqlite:///{tmp_path / '100%40.db'}")
     command.upgrade(Config(alembic_ini), "head")
     assert (tmp_path / "100@.db").exists()
+
+
+def test_migrating_at_startup_survives_a_percent_sign_too(tmp_path: Path, alembic_ini: str) -> None:
+    migrate_database(f"sqlite:///{tmp_path / '100%40.db'}", alembic_ini)
+    assert (tmp_path / "100@.db").exists()
+
+
+def test_replicas_can_all_migrate_at_once(database_url: str, alembic_ini: str) -> None:
+    if not database_url.startswith("postgresql"):
+        pytest.skip("SQLite has no lock to test")
+
+    # Processes, not threads: alembic keeps its context in globals. Real replicas don't share them.
+    with ProcessPoolExecutor(max_workers=8) as replicas:
+        starts = [replicas.submit(migrate_database, database_url, alembic_ini) for _ in range(8)]
+        for start in starts:
+            start.result()
+
+    check_database_is_migrated(database_url, alembic_ini)

@@ -5,12 +5,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlmodel import Session, create_engine
+from sqlmodel import Session, create_engine, select
 
 from f0rg3.api.app import app, create_app
 from f0rg3.config.settings import Settings
 from f0rg3.db.migrations import DatabaseNotMigratedError
 from f0rg3.db.session import get_session
+from f0rg3.models.item import Item
 
 
 def test_health_says_ok_and_hides_from_the_docs(client: TestClient) -> None:
@@ -70,7 +71,7 @@ def test_operation_ids_are_readable() -> None:
 def test_app_refuses_to_start_on_an_unmigrated_database(
     database_url: str, alembic_ini: str
 ) -> None:
-    config = Settings(db_url=database_url, alembic_ini=alembic_ini)
+    config = Settings(db_url=database_url, alembic_ini=alembic_ini, auto_migrate=False)
     app = create_app(config)
     with (
         pytest.raises(DatabaseNotMigratedError, match="alembic upgrade head"),
@@ -83,8 +84,24 @@ def test_app_starts_on_a_migrated_database(
     database_url: str, alembic_ini: str, alembic_config: Callable[[str], Config]
 ) -> None:
     command.upgrade(alembic_config(database_url), "head")
-    with TestClient(create_app(Settings(db_url=database_url, alembic_ini=alembic_ini))) as c:
+    config = Settings(db_url=database_url, alembic_ini=alembic_ini, auto_migrate=False)
+    with TestClient(create_app(config)) as c:
         assert c.get("/health").status_code == 200
+
+
+def test_app_migrates_an_empty_database_and_keeps_the_data(
+    database_url: str, alembic_ini: str
+) -> None:
+    config = Settings(db_url=database_url, alembic_ini=alembic_ini)
+    engine = create_engine(database_url)
+    with TestClient(create_app(config)), Session(engine) as session:
+        session.add(Item(name="Survivor", quantity=1))
+        session.commit()
+
+    # Second start, nothing to migrate. The item had better still be there.
+    with TestClient(create_app(config)), Session(engine) as session:
+        assert session.exec(select(Item.name)).all() == ["Survivor"]
+    engine.dispose()
 
 
 def test_version_comes_from_the_package() -> None:
