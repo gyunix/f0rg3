@@ -9,3 +9,9 @@ dist/
 # Local databases and secrets. If you commit your .env, I'm not mad, just disappointed.
 *.db
 .env
+.env.*
+!.env.example
+
+# Your own notes to Claude. Nobody else needs to know.
+CLAUDE.local.md
+.claude/settings.local.json
