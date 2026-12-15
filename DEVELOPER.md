@@ -428,14 +428,20 @@ in `uv.lock` (the `extra-files` entry). Without that, the next `uv sync --locked
 Once, in the repo settings:
 
 - Settings > Actions > General: allow GitHub Actions to create and approve pull requests.
-- Settings > Rules: protect `main` (PR required, all the checks green, no force-push, no deletion)
-  and the `v*` tags (no moving, no deleting). Yes, it applies to you too. That's the point.
+- Settings > Rules > Rulesets > New ruleset > Import a ruleset: import both files from `.github/rulesets/`.
+  `main.json` protects `main` (PR required, all the checks green, no force-push, no deletion) and `tags.json`
+  the `v*` tags (no moving, no deleting). Yes, it applies to you too. That's the point. GitHub
+  doesn't read that folder by itself: change a rule in the settings, and you export it there again.
 - Settings > Advanced Security: secret scanning with push protection, Dependabot alerts, private
   vulnerability reporting. `SECURITY.md` sends people to that last one.
 - Settings > Actions > General: require actions to be pinned to a full-length commit SHA. zizmor
   already checks ours, this one also covers the actions our actions use.
 - Settings > Actions > General: require approval for all external contributors, so nobody runs code
   on your CI before you've read it.
+
+Private repo on a free plan? Rulesets, private vulnerability reporting, secret scanning and the approval
+for external contributors only exist on public repos. Do those the day it goes public, right after the
+switch. Until then CodeQL, the dependency review and the attestation skip themselves.
 
 CI on the release PR waits for you to click "Approve workflows to run", because a bot opened it. If
 that gets old, give release-please a GitHub App token instead.
@@ -459,13 +465,53 @@ The repo has a voice. Keep it.
 
 ## Starting a new project from here
 
-1. Copy the repo (without `.git`, `.venv`, `app.db`).
-2. Rename `src/f0rg3` and every `f0rg3` import. Update `name`, `description` and the script in `pyproject.toml`.
-3. Delete `alembic/versions/*`.
-4. Build your first resource by copying the Item files (README, "Add a resource").
-5. Delete the Item files once you don't need them as a cheat sheet anymore.
-6. Generate a fresh first migration.
-7. Rewrite the title and description in `api/app.py`. Keep the tone or don't, your project.
+On GitHub, click "Use this template". You get all the files and none of the history. Then, in order.
+The examples call the project `shiny`. Lowercase letters and digits, no dash, no underscore: the same
+name is used for the package, the command and the image, and that's the only kind that works everywhere.
+
+**1. Forget our past.** Our changelog and our migrations aren't yours. From the root of your new repo:
+
+```bash
+git rm -q CHANGELOG.md alembic/versions/*.py
+```
+
+**2. Rename everything**, reset the version, and generate a first migration of your own:
+
+```bash
+git mv src/f0rg3 src/shiny
+git grep -lz f0rg3 | xargs -0 sed -i 's/f0rg3/shiny/g'   # on macOS: sed -i ''
+sed -i 's/^version = .*/version = "0.1.0"/' pyproject.toml
+echo '{".":"0.1.0"}' > .release-please-manifest.json
+uv lock && uv sync
+uv run alembic revision --autogenerate -m "first tables"
+```
+
+**3. Make it yours.** By hand, sorry:
+
+- `pyproject.toml`: the description.
+- `src/shiny/api/app.py`: the title and the description. "Proud of you, champ" maybe doesn't belong in
+  your client's API. Maybe it does. Your call.
+- `SECURITY.md`: the link, and what's missing on purpose in *your* project.
+- `LICENSE`: your name. Or another license. Or none, if it's not meant to be shared.
+- `README.md` and `CLAUDE.md`: what the project is.
+
+**4. Check, commit, push.**
+
+```bash
+uv run pre-commit install
+git add -A && uv run pre-commit run --all-files && uv run pyright && uv run pytest
+git commit -m "feat: first spark" -m "Release-As: 0.1.0"
+git push
+```
+
+A hook changed some files and stopped? That's ruff tidying up after the new name. Run the same line again.
+
+`Release-As` makes the first release 0.1.0. Without it, release-please thinks 0.1.0 is already out.
+
+**5. The GitHub settings.** Files get copied, settings don't. See "Once, in the repo settings" above.
+
+**6. Build your thing.** Copy the Item files for your first resource (README, "Add a resource"). Once you
+don't need them as a cheat sheet anymore, delete them and generate a migration that drops the table.
 
 ## Improving this repo
 
