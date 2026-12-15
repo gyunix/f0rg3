@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Iterator
+from typing import Literal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,6 +30,12 @@ def test_weird_incoming_request_id_is_replaced(client: TestClient, bad: str) -> 
     assert len(r.headers["X-Request-ID"]) == 32
 
 
+def test_incoming_request_id_that_isnt_even_text(client: TestClient) -> None:
+    r = client.get("/health", headers={b"X-Request-ID": b"\xff\xfe"})
+    assert r.status_code == 200
+    assert len(r.headers["X-Request-ID"]) == 32
+
+
 def test_every_log_line_is_json_and_carries_the_request_id(
     capsys: pytest.CaptureFixture[str], fake_session: Callable[[], Iterator[Session]]
 ) -> None:
@@ -50,3 +57,23 @@ def test_every_log_line_is_json_and_carries_the_request_id(
     assert request_line["status"] == 404
     assert request_line["method"] == "GET"
     assert request_line["path"] == URL
+
+
+@pytest.mark.parametrize("log_format", ["json", "console"])
+def test_tracebacks_dont_spill_local_variables(
+    capsys: pytest.CaptureFixture[str], log_format: Literal["json", "console"]
+) -> None:
+    app = create_app(Settings(log_format=log_format, check_migrations=False))
+
+    @app.get("/boom")
+    def boom() -> None:
+        # Built at runtime, so it's in the variable and not in the source code line,
+        # which tracebacks are allowed to show.
+        password = "".join(["hunter", "two"])
+        raise RuntimeError("kaboom" if password else "")
+
+    TestClient(app, raise_server_exceptions=False).get("/boom")
+
+    out = capsys.readouterr().out
+    assert "kaboom" in out  # the traceback is there
+    assert "huntertwo" not in out  # the secret isn't

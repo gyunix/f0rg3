@@ -19,13 +19,18 @@ def setup_logging(config: Settings) -> None:
         structlog.processors.TimeStamper(fmt="iso"),
     ]
 
+    # show_locals=False, both times. structlog's default prints every local variable in
+    # tracebacks. Handy, until one of them is the database password.
     renderer: structlog.types.Processor
     if config.log_format == "json":
         # Tracebacks as structured data, not a wall of text inside a string.
-        shared.append(structlog.processors.dict_tracebacks)
+        to_dict = structlog.tracebacks.ExceptionDictTransformer(show_locals=False)
+        shared.append(structlog.processors.ExceptionRenderer(to_dict))
         renderer = structlog.processors.JSONRenderer()
     else:
-        renderer = structlog.dev.ConsoleRenderer()
+        renderer = structlog.dev.ConsoleRenderer(
+            exception_formatter=structlog.dev.RichTracebackFormatter(show_locals=False)
+        )
 
     structlog.configure(
         processors=[*shared, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],

@@ -29,7 +29,9 @@ class RequestIdMiddleware:
             await self.app(scope, receive, send)
             return
 
-        incoming = dict(scope["headers"]).get(REQUEST_ID_HEADER.lower().encode(), b"").decode()
+        # latin-1 takes any byte. With utf-8, one weird byte in the header crashes us right here.
+        raw = dict(scope["headers"]).get(REQUEST_ID_HEADER.lower().encode(), b"")
+        incoming = raw.decode("latin-1")
         request_id = incoming if VALID_REQUEST_ID.match(incoming) else uuid.uuid4().hex
 
         # Fresh context for each request, so ids don't leak from one to the next.
