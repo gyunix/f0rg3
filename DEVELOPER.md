@@ -394,6 +394,12 @@ Once, in the repo settings:
 - PRs opened with the default `GITHUB_TOKEN` don't trigger other workflows, so CI won't run on the
   release PR by itself. If you want it to, give release-please a GitHub App token instead.
 
+## CLAUDE.md
+
+It's public and it's for everyone, so it only holds facts about the project: layout, conventions, gotchas.
+Your own preferences (language, habits, anything personal) go in `CLAUDE.local.md`. Claude Code
+reads that one too, and git ignores it.
+
 ## Writing style
 
 The repo has a voice. Keep it.
@@ -431,7 +437,7 @@ Things that would make sense one day:
 
 Things that were considered and turned down, so you don't have to think about them again:
 
-- **Copier or cookiecutter templates**: the owner wants a repo to read and copy from, not a generator.
+- **Copier or cookiecutter templates**: this is a repo to read and copy from, not a generator.
 - **Writing to BigQuery from the API**: use Postgres for the API and replicate to BigQuery
   (`EXTERNAL_QUERY` to start, Datastream when it gets serious). The API never writes to two databases.
 - **`create_all()` at startup**: it can't alter existing tables, so it works great until the day it ruins everything.

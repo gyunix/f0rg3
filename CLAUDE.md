@@ -4,8 +4,8 @@ Context for Claude sessions in this repo. Humans: you want DEVELOPER.md.
 
 ## What this repo is
 
-`f0rg3` (say "forge") is a **reference repo**: a small, complete FastAPI + SQLModel API that the owner
-copies from when starting new projects. It is not a generator (no Copier, no cookiecutter).
+`f0rg3` (say "forge") is a **reference repo**: a small, complete FastAPI + SQLModel API to
+copy from when starting new projects. It is not a generator (no Copier, no cookiecutter).
 Every pattern here is meant to be copied, so consistency and clarity matter more than features.
 The only resource is a deliberately boring `Item` (name, description, quantity). Keep it boring.
 
@@ -68,6 +68,7 @@ tests/test_logging.py   request id header and JSON log lines
 .github/workflows/weekly.yml    Mondays: checks.yml + Trivy on the last published image
 .github/dependabot.yml          uv + actions, 7-day cooldown
 release-please-config.json, .release-please-manifest.json
+SECURITY.md             how to report a vulnerability, and what is missing on purpose
 ```
 
 ## Conventions (follow them, they are the point of the repo)
@@ -132,7 +133,7 @@ After changing a model:
 **Commits.** Conventional Commits (`feat:`, `fix:`, `chore:`...): release-please derives versions from them.
 - After the type: short, human, same tone as the comments (`ci: let the robots do the boring part`).
 - One logical step per commit. The commit-msg hook checks the format.
-- No `Co-Authored-By` line, no "generated with" line. The owner doesn't want them.
+- No `Co-Authored-By` or "generated with" trailers.
 
 **Hooks.** Never commit with `--no-verify`. Hook revs are frozen SHAs at least 7 days old.
 Keep the ruff, uv, zizmor and gitleaks hook versions in sync with `uv.lock`, `required-version` and `checks.yml`.
@@ -141,15 +142,20 @@ Deliberate typos go in `[tool.typos.default.extend-words]`.
 ## Writing style (important)
 
 - **Everything in the repo is English**: code, comments, docstrings, Swagger text, docs, commit messages.
-  The owner chats in French; answer in French, write files in English.
-- **Comment tone**: a chill, laid-back colleague who explains simply and gently treats the reader
-  like they're a bit slow ("Not found? 404. That's it. That's the logic.").
+- **Comment tone**: a chill, laid-back colleague who explains things simply, as if the reader
+  had never seen any of it ("Not found? 404. That's it. That's the logic.").
   - Humor stays light and rare, about one touch per file. Nerd references stay discreet.
   - Never mean, at most a mild swear.
   - Every comment must still be useful with the joke removed.
   - Comments explain *why*, never paraphrase the code.
 - **API responses stay plain** (`"Item not found"`). The jokes live in comments, docs and the Swagger description.
 - **No AI-flavored writing**: no emojis, no "robust/seamless/comprehensive/leverage", no walls of bullet points.
+
+## Keeping this file public
+
+This file is versioned and anyone can read it. Only put project facts here: no names, no personal
+preferences, no local paths, no internal URLs, no unfixed security problems. Personal notes go in
+`CLAUDE.local.md`, which git ignores.
 
 ## Gotchas already hit
 
@@ -180,4 +186,4 @@ Deliberate typos go in `[tool.typos.default.extend-words]`.
 - Authentication.
 - BigQuery: the intended pattern is Postgres for the API + replication to BigQuery (EXTERNAL_QUERY or Datastream).
   The API never writes to both databases.
-- Committing: only when the owner asks.
+- Committing or pushing: only when asked.
