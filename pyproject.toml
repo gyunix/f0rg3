@@ -3,6 +3,8 @@ name = "f0rg3"
 version = "0.1.0"
 description = "The base of the base: a small FastAPI + SQLModel API to copy stuff from."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.16",

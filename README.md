@@ -114,7 +114,7 @@ Nothing personal.
 It's a reference repo, not a generator. Copy it, then:
 
 1. Rename `src/f0rg3` and every `f0rg3` import.
-2. Change `name`, `description` and the script in `pyproject.toml`.
+2. Change `name`, `description` and the script in `pyproject.toml`, and the links in `SECURITY.md`.
 3. Delete the Item stuff you don't need: models, routes, tests, migration.
 4. Delete `alembic/versions/*` and generate a fresh first migration.
 5. Change the title and the description in `api/app.py`. "Proud of you, champ" maybe
@@ -124,3 +124,10 @@ It's a reference repo, not a generator. Copy it, then:
 
 `DEVELOPER.md` explains how it all fits together and why. Read it before changing the patterns.
 `CLAUDE.md` is the same story, condensed for Claude sessions.
+
+Found a security problem? `SECURITY.md`, not a public issue.
+
+## License
+
+MIT, see `LICENSE`. Copy it, change it, sell it. Keep the license text with it, and if it breaks,
+it's yours now.

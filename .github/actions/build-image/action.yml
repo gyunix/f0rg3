@@ -63,7 +63,7 @@ runs:
             uv sync --locked --no-dev --no-editable --no-install-project
 
         # Then the project itself, installed for real (not editable).
-        COPY README.md alembic.ini ./
+        COPY README.md LICENSE alembic.ini ./
         COPY alembic ./alembic
         COPY src ./src
         RUN --mount=type=cache,target=/root/.cache/uv \
