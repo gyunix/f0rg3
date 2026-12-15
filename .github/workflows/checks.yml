@@ -47,6 +47,42 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+  postgres:
+    name: Tests on Postgres
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read  # checkout, nothing else
+    services:
+      postgres:
+        # postgres:18. The tests clean up after themselves, and then this whole thing is gone.
+        image: postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.13"
+
+      - run: uv sync --locked
+
+      # The same tests, on the database you'll actually use in prod. SQLite forgives
+      # a lot of things Postgres doesn't.
+      - name: Tests
+        env:
+          TEST_DB_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+        run: uv run pytest
+
   workflows:
     name: Audit workflows
     runs-on: ubuntu-latest
