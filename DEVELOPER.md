@@ -372,7 +372,9 @@ release-please does it. You just have to write decent commit messages.
 
 1. Commits on main follow [Conventional Commits](https://www.conventionalcommits.org/):
    `feat: ...` bumps the minor, `fix: ...` the patch, `feat!: ...` or a `BREAKING CHANGE:` footer
-   the major (well, the minor while we're in 0.x). `chore:`, `docs:`, `ci:` and friends don't release anything.
+   the major (well, the minor while we're in 0.x). `docs:` bumps the patch too,
+   because release-please puts docs in the changelog. `chore:`, `ci:`, `test:` and `build:` don't
+   release anything on their own.
 2. release-please keeps a release PR open with the version bump and the `CHANGELOG.md` entry.
 3. Merge it. The checks run again on main. Green? It tags, creates the GitHub release and starts
    the `publish` job. Red? Nothing happens, no tag, no image.
@@ -391,8 +393,15 @@ in `uv.lock` (the `extra-files` entry). Without that, the next `uv sync --locked
 Once, in the repo settings:
 
 - Settings > Actions > General: allow GitHub Actions to create and approve pull requests.
-- PRs opened with the default `GITHUB_TOKEN` don't trigger other workflows, so CI won't run on the
-  release PR by itself. If you want it to, give release-please a GitHub App token instead.
+- Settings > Rules: protect `main` (PR required, all the checks green, no force-push, no deletion)
+  and the `v*` tags (no moving, no deleting). Yes, it applies to you too. That's the point.
+- Settings > Advanced Security: secret scanning with push protection, Dependabot alerts, private
+  vulnerability reporting. `SECURITY.md` sends people to that last one.
+- Settings > Actions > General: require approval for all external contributors, so nobody runs code
+  on your CI before you've read it.
+
+CI on the release PR waits for you to click "Approve workflows to run", because a bot opened it. If
+that gets old, give release-please a GitHub App token instead.
 
 ## CLAUDE.md
 
