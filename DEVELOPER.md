@@ -55,8 +55,13 @@ A few things that aren't obvious:
 - `extra="forbid"` lives only on the request models. A typo like `quantiy` gets a 422 instead of being
   silently ignored. Not on the table, not on `ItemRead`.
 - In PATCH, a missing field means "don't touch it". A field sent as `null` means "set it to null".
-  Fine for `description`, which is nullable. Not fine for `name` and `quantity`, so a validator
-  rejects explicit nulls there with a 422, instead of letting the database blow up with a 500.
+  Fine for `description`, which is nullable. Not fine for `name` and `quantity`, so those
+  two are typed without `| None`, and an explicit null is a 422 instead of a 500 from the database.
+  Their default is still `None`. Looks odd, but defaults aren't validated, and the docs come out right.
+- Request models are `strict`: `"3"` and `false` aren't numbers here.
+- Put a ceiling on integers (`le=MAX_INT`) and use `Text` for strings. Postgres has limits, and
+  without ours in front, hitting them is a 500.
+- SQLModel's `Field` takes a `regex=` and silently ignores it. Use a type with `StringConstraints`, like `Text`.
 - SQLModel's `Field` has no `examples=`. Use `schema_extra={"examples": [...]}`. Yes, it's annoying.
 
 ## PUT vs PATCH
@@ -95,7 +100,7 @@ Where it comes from: `api/errors.py`.
 - Validation errors don't echo `input` back. The client sent it, they know what it was, and it
   might be a password. `ctx` goes too: it can hold exception objects that don't even serialize.
 
-Docs: `NOT_FOUND` and `VALIDATION_ERROR` in `api/responses.py` plug the models into Swagger.
+Docs: `NOT_FOUND`, `BAD_REQUEST` (routes with a body) and `VALIDATION_ERROR` in `api/responses.py` plug the models into Swagger.
 `VALIDATION_ERROR` sits on the router, so every route gets it, and it also stops FastAPI from
 documenting its default 422 shape, which we don't send anymore.
 
@@ -122,6 +127,9 @@ The request id:
 - It's a plain ASGI middleware, not `BaseHTTPMiddleware`, so it still logs the request when
   an endpoint crashes.
 
+Tracebacks never include local variables (`show_locals=False`). structlog does it by default, and
+that's how the database password ends up in your log aggregator. Leave it off, even "just to debug".
+
 Want something in every log line of a request (a user id, a tenant)? `bind_contextvars(user_id=...)`.
 
 One trap, already stepped in: `logging.config.fileConfig()` disables every existing logger by
@@ -139,7 +147,7 @@ The docs are part of the product here, so they get some care:
   so `{"description": null}` would show up as `{}`, a completely different request. Learned the hard way.
 - Operation ids are the function names (`create_item`, `patch_item`...) thanks to `operation_id_from_name`.
   Name your functions like you mean it, generated clients will use those names.
-- `/health` exists but is hidden from the docs (`include_in_schema=False`).
+- `/health` and `/ready` exist but are hidden from the docs (`include_in_schema=False`). See "Health checks".
 - `APP_DOCS_ENABLED=false` turns off `/docs`, `/redoc` and `/openapi.json`. The image already does it for you.
 
 ## Database and migrations
@@ -177,15 +185,36 @@ The safety nets:
 - **In tests**: `test_migrations.py` applies all migrations to a fresh database and compares the
   result with the models. Forgot to generate a migration? Red. It also checks that downgrade works.
 
-Going to Postgres: change `APP_DB_URL` (and add a driver, like `psycopg`). The code doesn't care.
-Keep tests on SQLite for speed, and maybe add a CI job against a real Postgres when it matters.
+Going to Postgres: change `APP_DB_URL` to `postgresql://user:password@host/db?connect_timeout=5`.
+That's it, the driver (`psycopg`) is already in there, and CI runs the tests on both. Special
+characters in the password must be percent-encoded (`@` is `%40`). Keep the `connect_timeout`:
+without it, a database that doesn't answer keeps your requests hanging for ages.
+
+## Health checks
+
+- **`/health`**: the process is alive. Says nothing about the database, on purpose. If it fails, restart.
+- **`/ready`**: the database answers. If it fails (503, `not_ready`), stop sending traffic, don't restart.
+
+On Kubernetes that's your liveness and readiness probes, in that order. Swap them and one Postgres
+hiccup restarts every replica at the same time. The image's Docker healthcheck uses `/health`.
 
 ## Tests
 
 ```bash
 uv run pytest
+
+# Same tests on Postgres, like CI does
+docker run -d --rm --name pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:5432:5432 postgres:18
+TEST_DB_URL=postgresql://postgres:test@127.0.0.1:5432/postgres uv run pytest
+docker stop pg
 ```
 
+- On Postgres, each test gets its own schema, dropped at the end.
+- `test_fuzz.py` is Schemathesis: it reads the OpenAPI schema and sends garbage to every route. New
+  routes are covered as soon as they're in the docs. It's random, so it can find something new in a PR
+  that didn't cause it. That's still a bug. It prints a `curl` to reproduce it: fix it, and add a
+  normal test so it stays fixed.
+- Need a database in a test? Take the `database_url` fixture, it works on both.
 - The `client` fixture gives every test a fresh in-memory SQLite, injected through `app.dependency_overrides`.
   `StaticPool` keeps one connection across threads. Without it each thread gets its own empty database,
   and you lose an afternoon wondering where your table went.
@@ -264,6 +293,7 @@ The jobs are in `.github/workflows/checks.yml`. It doesn't run by itself, three 
 The checks:
 
 - **Lint, types, tests**: `uv sync --locked`, `uv lock --check`, `uv audit`, the commit hooks, pyright, pytest.
+- **Tests on Postgres**: the same tests, on the database you'd use in prod.
 - **Audit workflows**: zizmor reads the workflows and complains about the usual GitHub Actions
   mistakes. It's clean even in `--persona=pedantic`. Keep it that way.
 - **Look for secrets**: gitleaks on the whole git history. If it finds one, revoke the secret first.
@@ -273,8 +303,12 @@ The checks:
   False positive? `# nosemgrep: <rule-id>` on the line, with the reason.
 - **Build, test and scan the image**: builds it, runs a smoke test, scans it. Never pushes.
 
-Why Semgrep and not CodeQL: CodeQL on a private repo is a paid GitHub feature. Once the repo is
-public it's free, so have a look then.
+Two more run next to them, on public repos only, because GitHub charges for them on private ones:
+
+- **CodeQL** (`codeql.yml`): follows data through the code, from the request to the database. On PRs, on
+  main and on Mondays. Findings go to the Security tab.
+- **Review new dependencies** (in `ci.yml`, PRs only): refuses a new dependency with a known vulnerability or
+  a license that isn't on the list. License refused? Read it before adding it to the list.
 
 The weekly scan exists because vulnerabilities get published whether you commit or not. When it's
 red, GitHub emails whoever last edited the schedule. Heads-up: on a public repo, GitHub turns scheduled
@@ -307,8 +341,9 @@ docker run -d -p 8000:8000 -v api-data:/app/data <image>
 
 Ten replicas all migrating at once at startup is how you end up reading Postgres lock docs at 2am.
 
-The smoke test (in the action) migrates a fresh volume, starts the container, checks `/health`,
-creates an item, makes sure Swagger is off and waits for Docker's healthcheck to say `healthy`. The scan is Trivy:
+The smoke test (in the action) runs everything locked down: read-only disk, no Linux capabilities,
+256 MB of memory. Same flags as in the README. It migrates a fresh volume, starts the container, checks
+`/health` and `/ready`, creates an item, loads the Postgres driver, makes sure Swagger is off and waits for Docker's healthcheck to say `healthy`. The scan is Trivy:
 HIGH and CRITICAL issues that have a fix fail the build.
 
 **Building it locally anyway** (debugging, not shipping):
@@ -397,6 +432,8 @@ Once, in the repo settings:
   and the `v*` tags (no moving, no deleting). Yes, it applies to you too. That's the point.
 - Settings > Advanced Security: secret scanning with push protection, Dependabot alerts, private
   vulnerability reporting. `SECURITY.md` sends people to that last one.
+- Settings > Actions > General: require actions to be pinned to a full-length commit SHA. zizmor
+  already checks ours, this one also covers the actions our actions use.
 - Settings > Actions > General: require approval for all external contributors, so nobody runs code
   on your CI before you've read it.
 
@@ -438,7 +475,6 @@ it probably belongs in a note here, not in the code.
 Things that would make sense one day:
 
 - **Auth**: an `OAuth2PasswordBearer` or API key dependency. Swagger gets an Authorize button for free.
-- **Postgres in CI**: a service container, so migrations get tested on the real thing.
 - **arm64 images**: add `linux/arm64` to the build. Slow under emulation, so maybe a native runner.
 - **Verify signatures at deploy time**: a policy in the cluster that only runs images with a valid
   attestation from this repo.

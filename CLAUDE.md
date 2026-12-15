@@ -13,9 +13,9 @@ The only resource is a deliberately boring `Item` (name, description, quantity).
 
 - Python 3.14, managed with **uv** (`uv_build` backend, `src/` layout)
 - FastAPI, SQLModel (on SQLAlchemy 2.1), pydantic v2, pydantic-settings
-- Alembic for migrations, SQLite by default (`sqlite:///app.db`), Postgres-ready via `APP_DB_URL`
+- Alembic for migrations, SQLite by default (`sqlite:///app.db`), Postgres via `APP_DB_URL` (psycopg included, tested in CI)
 - structlog for logs
-- pytest + FastAPI TestClient (needs `httpx2`, not `httpx`)
+- pytest + FastAPI TestClient (needs `httpx2`, not `httpx`), Schemathesis for fuzzing
 - ruff (lint + format), pyright (standard mode), pre-commit, GitHub Actions CI
 - Image: distroless (`gcr.io/distroless/cc-debian13:nonroot`) + uv-installed Python, built only in CI, pushed to GHCR
 - Releases: release-please (Conventional Commits), image published with SBOM, provenance and attestation
@@ -48,22 +48,24 @@ src/f0rg3/
   models/__init__.py    imports every table model (Alembic needs this)
   models/item.py        ItemBase / Item / ItemCreate / ItemRead / ItemUpdate
   models/error.py       ErrorResponse {code, detail, request_id}, FieldError, ValidationErrorResponse (+ errors)
-  api/app.py            create_app(config): DESCRIPTION, lifespan, middleware, error handlers, /health; `app = create_app()`
+  api/app.py            create_app(config): DESCRIPTION, lifespan, middleware, error handlers, /health, /ready; `app = create_app()`
   api/errors.py         AppError, NotFoundError, register_error_handlers()
   api/middleware.py     RequestIdMiddleware (pure ASGI): X-Request-ID, contextvars, one "request" log line
   api/deps.py           SessionDep = Annotated[Session, Depends(get_session)]
   api/responses.py      NOT_FOUND (per route) and VALIDATION_ERROR (on the router) for `responses=`
   api/routes/item.py    APIRouter(prefix="/items"), get_or_404, the six CRUD routes
 alembic/                env.py reads URL from settings; versions/ holds migrations
-tests/conftest.py       `fake_session` (in-memory SQLite + StaticPool), `client` (uses it), `alembic_config`
+tests/conftest.py       `database_url` (SQLite, or Postgres with TEST_DB_URL), `fake_session`, `client` (uses it), `alembic_config`
 tests/test_items.py     CRUD behavior + Swagger example checks
-tests/test_app.py       health, docs toggle, operation ids, migration check at startup
+tests/test_fuzz.py      Schemathesis on every route in the OpenAPI schema
+tests/test_app.py       health, ready, docs toggle, operation ids, migration check at startup
 tests/test_migrations.py  migrations == models, and downgrade works
 tests/test_errors.py    error shapes: 404, 405, 422 without input, 500 without internals
 tests/test_logging.py   request id header and JSON log lines
 .github/actions/build-image/action.yml   THE image recipe (Dockerfile written in a heredoc), smoke test, Trivy
-.github/workflows/checks.yml    reusable: check (uv lock/audit, hooks, pyright, pytest), zizmor, gitleaks, Semgrep, image
-.github/workflows/ci.yml        PRs: calls checks.yml
+.github/workflows/checks.yml    reusable: check (uv lock/audit, hooks, pyright, pytest), pytest on Postgres, zizmor, gitleaks, Semgrep, image
+.github/workflows/ci.yml        PRs: calls checks.yml, plus dependency review
+.github/workflows/codeql.yml    CodeQL on PRs, main and Mondays
 .github/workflows/release.yml   main: checks.yml, then release-please, then publish to GHCR
 .github/workflows/weekly.yml    Mondays: checks.yml + Trivy on the last published image
 .github/dependabot.yml          uv + actions, 7-day cooldown
@@ -78,7 +80,10 @@ SECURITY.md             how to report a vulnerability, and what is missing on pu
 - `X(table=True)` is the table, with `id: int | None = Field(default=None, primary_key=True)`;
 - `XCreate` is the body for POST and PUT, `extra="forbid"`;
 - `XRead` is the response, with a required `id`;
-- `XUpdate` is the body for PATCH: all fields optional, does **not** inherit `XBase`, same constraints, `extra="forbid"`, plus a `mode="before"` validator rejecting explicit `null` on NOT NULL columns.
+- `XUpdate` is the body for PATCH: all fields optional, does **not** inherit `XBase`, same constraints, `extra="forbid"`. NOT NULL columns are typed without `| None` but keep `default=None`, so an explicit `null` is a 422 and the schema says so.
+
+Request models are `strict`. Integers get `le=MAX_INT`, strings use `Text` (no NUL character): without
+those limits, Postgres turns them into a 500.
 
 **Field docs.** SQLModel's `Field` has no `examples` parameter: use `schema_extra={"examples": [...]}`.
 Pydantic's `Field` (in `models/error.py`) does take `examples=` directly.
@@ -110,11 +115,12 @@ After changing a model:
 - Raise `NotFoundError(...)` or another `AppError` subclass (with its own `status_code` and `code`), never `HTTPException`.
 - Every error body is `{"code", "detail", "request_id"}`, plus `errors` for 422.
 - Never put internals (tracebacks, `input`, `ctx`) in a response.
-- Routes on `/{id}` declare `responses={**NOT_FOUND}`. `VALIDATION_ERROR` is declared once, on the router.
+- Routes on `/{id}` declare `responses={**NOT_FOUND}`, routes with a body `{**BAD_REQUEST}`. `VALIDATION_ERROR` is declared once, on the router.
 
 **Logs.**
 - Use `structlog.get_logger(__name__)`. The request id is added automatically through contextvars.
 - Bind extra per-request context with `bind_contextvars`.
+- Never turn `show_locals` on in tracebacks: it writes secrets to the logs.
 
 **Supply chain (don't loosen any of it).**
 - `uv.lock` + `--locked` everywhere.
@@ -127,6 +133,7 @@ After changing a model:
 **Image.**
 - **Never add a Dockerfile to the repo.** The recipe lives only in `.github/actions/build-image/action.yml`.
 - Migrations run as a one-off container, never in the entrypoint.
+- It must run with the lockdown flags of the smoke test (read-only disk, no capabilities). `/health` never touches the database, `/ready` does.
 - Swagger is off in the image (`APP_DOCS_ENABLED=false`), and the smoke test checks it.
 - Publishing never rebuilds: push by digest, test that digest, then tag it. Nothing releases before `checks.yml` is green.
 
@@ -174,6 +181,9 @@ preferences, no local paths, no internal URLs, no unfixed security problems. Per
 - The standalone Python ships pip with an old vendored setuptools that Trivy flags. The recipe deletes pip from the image.
 - release-please bumps the version in `uv.lock` through a `toml` updater whose jsonpath is
   `$.package[?(@.name.value=='f0rg3')].version`. The `.value` is required (tested against release-please 17).
+- SQLModel's `Field(regex=...)` is silently ignored. Use `Annotated[str, StringConstraints(pattern=...)]`.
+- Alembic's config treats `%` as special: escape URLs with `.replace("%", "%%")` before `set_main_option`.
+- Tests that need a database take `database_url` (or `client`), never a hardcoded SQLite URL: CI runs them on Postgres too.
 - Don't add Semgrep's `p/github-actions` pack: it flags `uses: $/...` as unpinned. zizmor covers the workflows.
 - Attestations need a public repo (or GitHub Enterprise), so `release.yml` skips that step while the repo is private.
 - `uv audit` is a preview command: it needs `--preview-features audit-command`.
