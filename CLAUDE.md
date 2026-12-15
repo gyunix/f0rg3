@@ -68,6 +68,7 @@ tests/test_logging.py   request id header and JSON log lines
 .github/workflows/codeql.yml    CodeQL on PRs, main and Mondays
 .github/workflows/release.yml   main: checks.yml, then release-please, then publish to GHCR
 .github/workflows/weekly.yml    Mondays: checks.yml + Trivy on the last published image
+.github/rulesets/*.json         branch and tag rules, to import by hand in the GitHub settings
 .github/dependabot.yml          uv + actions, 7-day cooldown
 release-please-config.json, .release-please-manifest.json
 SECURITY.md             how to report a vulnerability, and what is missing on purpose
