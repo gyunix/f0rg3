@@ -356,9 +356,8 @@ docker build -f /tmp/Dockerfile -t f0rg3:local .
 
 Build from a clean checkout, or the context drags your `.venv` along.
 
-**Updating the base images**: Dependabot can't see digests inside the action, so it's manual.
-Get the new digest with `docker buildx imagetools inspect <image:tag>`, replace it in the action,
-and let CI build, smoke test and scan it.
+**Updating the base images**: Renovate opens a PR, CI builds, smoke tests and scans the result, you merge. The
+commit is a `fix:`, so a new image ships with it.
 
 ## Supply chain
 
@@ -389,9 +388,16 @@ With GitHub Actions:
   saying why.
 - Checkouts use `persist-credentials: false`, so the token doesn't hang around on disk.
 - zizmor audits the workflows in CI. The gitleaks and Semgrep containers are pinned by digest.
-  Dependabot doesn't see those, so bump them by hand in `checks.yml`.
+  Keep the tag next to the digest: that's how Renovate knows what to look for.
 - Dependabot updates uv dependencies and actions weekly, with a 7-day cooldown.
-- pre-commit hooks are frozen on SHAs too (`uv run pre-commit autoupdate --freeze` to update).
+- pre-commit hooks are frozen on SHAs too.
+
+Keeping it all fresh is Renovate's job (`.github/renovate.json5`): dependencies, actions, hooks, base images,
+scanner containers, Python itself. PRs on Monday mornings, nothing younger than a week, nothing merged without you.
+Tools that live in several files (uv, ruff, zizmor, gitleaks) move together in one PR.
+
+Read the Python ones with extra care. Trivy scans packages, not the interpreter, so it won't tell you that your
+Python has a hole in it. Staying on the latest patch is the only defense there.
 
 For the image: pinned base digests, Trivy scan, SBOM and provenance from buildx, and a signed
 build provenance attestation. GitHub only does attestations on public repos (or on Enterprise), so
@@ -434,6 +440,7 @@ Once, in the repo settings:
   doesn't read that folder by itself: change a rule in the settings, and you export it there again.
 - Settings > Advanced Security: secret scanning with push protection, Dependabot alerts, private
   vulnerability reporting. `SECURITY.md` sends people to that last one.
+- Install the [Renovate app](https://github.com/apps/renovate), on this repo only. No app, no update PRs.
 - Settings > Actions > General: require actions to be pinned to a full-length commit SHA. zizmor
   already checks ours, this one also covers the actions our actions use.
 - Settings > Actions > General: require approval for all external contributors, so nobody runs code
