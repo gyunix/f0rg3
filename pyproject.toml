@@ -75,6 +75,10 @@ testpaths = ["tests"]
 known-third-party = ["alembic"]
 known-first-party = ["f0rg3"]
 
+[tool.typos.files]
+# Written by release-please, full of commit hashes. typos reads "ba" in 9914ba2 and panics.
+extend-exclude = ["CHANGELOG.md"]
+
 [tool.typos.default.extend-words]
 # Typos we make on purpose, to show what the API does with them.
 quantiy = "quantiy"
