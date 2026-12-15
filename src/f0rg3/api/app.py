@@ -2,15 +2,21 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 
+import structlog
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from sqlalchemy.exc import SQLAlchemyError
+from sqlmodel import select
 
-from f0rg3.api.errors import register_error_handlers
+from f0rg3.api.deps import SessionDep
+from f0rg3.api.errors import NotReadyError, register_error_handlers
 from f0rg3.api.middleware import RequestIdMiddleware
 from f0rg3.api.routes import item
 from f0rg3.config.settings import Settings, settings
 from f0rg3.db.migrations import check_database_is_migrated
 from f0rg3.logging import setup_logging
+
+logger = structlog.get_logger(__name__)
 
 # Shows up at the top of /docs. Markdown works here.
 DESCRIPTION = """
@@ -35,6 +41,7 @@ It's also in the `X-Request-ID` header of every response, errors or not.
 
 | Status | `code` | Meaning |
 |--------|--------|---------|
+| 400 | `bad_request` | We couldn't even read that |
 | 404 | `not_found` | Nothing with that id |
 | 405 | `method_not_allowed` | Right URL, wrong verb |
 | 422 | `validation_error` | Your data is wrong. `errors` lists every field. Read it. |
@@ -93,6 +100,19 @@ def create_app(config: Settings = settings) -> FastAPI:
     def health() -> dict[str, str]:
         """Are you alive? Yes. That's the whole endpoint. You're welcome."""
         return {"status": "ok"}
+
+    # Two endpoints, two questions. /health: is the process alive? If not, restart it.
+    # /ready: can it do its job? If not, stop sending it traffic, but leave it alone.
+    # Put the database check in /health and a Postgres hiccup restarts all your replicas.
+    @app.get("/ready", include_in_schema=False)
+    def ready(session: SessionDep) -> dict[str, str]:
+        """Alive is one thing. Useful is another."""
+        try:
+            session.exec(select(1))
+        except SQLAlchemyError as exc:
+            logger.warning("Database unreachable", exc_info=exc)
+            raise NotReadyError("The database isn't answering.") from exc
+        return {"status": "ready"}
 
     return app
 

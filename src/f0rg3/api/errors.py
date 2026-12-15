@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
 
@@ -29,6 +30,11 @@ class NotFoundError(AppError):
     code = "not_found"
 
 
+class NotReadyError(AppError):
+    status_code = 503
+    code = "not_ready"
+
+
 def _code_for(status_code: int) -> str:
     # 405 -> "method_not_allowed". Good enough for the errors Starlette raises itself.
     try:
@@ -37,10 +43,14 @@ def _code_for(status_code: int) -> str:
         return "error"
 
 
-def error_response(status_code: int, body: ErrorResponse) -> JSONResponse:
+def error_response(
+    status_code: int, body: ErrorResponse, extra_headers: Mapping[str, str] | None = None
+) -> JSONResponse:
     # The middleware adds the header too, but not on a 500: by then Starlette's
     # error middleware is sending the response, outside of ours. So we do it here.
-    headers = {REQUEST_ID_HEADER: body.request_id} if body.request_id else None
+    headers = dict(extra_headers or {})
+    if body.request_id:
+        headers[REQUEST_ID_HEADER] = body.request_id
     return JSONResponse(
         status_code=status_code, content=body.model_dump(exclude_none=True), headers=headers
     )
@@ -60,7 +70,8 @@ async def handle_http_exception(_request: Request, exc: StarletteHTTPException) 
     body = ErrorResponse(
         code=_code_for(exc.status_code), detail=str(exc.detail), request_id=_request_id()
     )
-    return error_response(exc.status_code, body)
+    # Keep their headers. A 405 has to say which methods are allowed, it's the law (RFC 9110).
+    return error_response(exc.status_code, body, exc.headers)
 
 
 async def handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
