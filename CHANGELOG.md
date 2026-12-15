@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/gyunix/f0rg3/compare/v0.2.0...v0.2.1) (2026-12-15)
+
+
+### Documentation
+
+* how to start a project without crying ([ff6d7d9](https://github.com/gyunix/f0rg3/commit/ff6d7d9a9ef1309800515767afdb4ad530e227e0))
+* who updates what ([eabab8e](https://github.com/gyunix/f0rg3/commit/eabab8e68f99a9e22058f9e302a943994adc7008))
+
 ## [0.2.0](https://github.com/gyunix/f0rg3/compare/v0.1.1...v0.2.0) (2026-12-15)
 
 
