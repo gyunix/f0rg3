@@ -7,15 +7,15 @@ from sqlmodel import select
 
 from f0rg3.api.deps import SessionDep
 from f0rg3.api.errors import NotFoundError
-from f0rg3.api.responses import NOT_FOUND, VALIDATION_ERROR
-from f0rg3.models.item import Item, ItemCreate, ItemRead, ItemUpdate
+from f0rg3.api.responses import BAD_REQUEST, NOT_FOUND, VALIDATION_ERROR
+from f0rg3.models.item import MAX_INT, Item, ItemCreate, ItemRead, ItemUpdate
 
 logger = structlog.get_logger(__name__)
 
 # Prefix, tag and the 422 docs once, here. Every route below gets them for free.
 router = APIRouter(prefix="/items", tags=["Items"], responses={**VALIDATION_ERROR})
 
-ItemId = Annotated[int, Path(description="The item's id.", ge=1, examples=[1])]
+ItemId = Annotated[int, Path(description="The item's id.", ge=1, le=MAX_INT, examples=[1])]
 
 # All routes are plain `def`, not `async def`. The session is sync, so FastAPI
 # runs them in a threadpool and everybody's fine. Don't "fix" it.
@@ -37,6 +37,7 @@ def get_or_404(session: SessionDep, item_id: int) -> Item:
     response_model=ItemRead,
     summary="Create an item",
     response_description="The new item, now with an id.",
+    responses={**BAD_REQUEST},
 )
 def create_item(
     data: Annotated[
@@ -83,7 +84,7 @@ def create_item(
 )
 def list_items(
     session: SessionDep,
-    offset: Annotated[int, Query(ge=0, description="How many items to skip.")] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_INT, description="How many items to skip.")] = 0,
     # Max 100. It's a page, not a data dump.
     limit: Annotated[int, Query(ge=1, le=100, description="How many items, max.")] = 20,
 ) -> Sequence[Item]:
@@ -109,7 +110,7 @@ def get_item(item_id: ItemId, session: SessionDep) -> Item:
     response_model=ItemRead,
     summary="Replace an item",
     response_description="The item, all brand new.",
-    responses={**NOT_FOUND},
+    responses={**BAD_REQUEST, **NOT_FOUND},
 )
 def replace_item(
     item_id: ItemId,
@@ -153,7 +154,7 @@ def replace_item(
     response_model=ItemRead,
     summary="Update part of an item",
     response_description="The item after the update.",
-    responses={**NOT_FOUND},
+    responses={**BAD_REQUEST, **NOT_FOUND},
 )
 def patch_item(
     item_id: ItemId,

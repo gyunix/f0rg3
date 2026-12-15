@@ -85,7 +85,17 @@ def test_put_without_description_wipes_it(client: TestClient) -> None:
     assert r.json()["description"] is None
 
 
-@pytest.mark.parametrize("body", [{"quantity": 3}, {}, {"name": "X", "quantity": -1}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"quantity": 3},
+        {},
+        {"name": "X", "quantity": -1},
+        {"name": "X", "quantity": False},
+        {"name": "X", "quantity": 2**31},
+        {"name": "a\x00b", "quantity": 1},
+    ],
+)
 def test_put_wants_a_complete_valid_body(client: TestClient, body: dict[str, Any]) -> None:
     created = create(client)
     assert client.put(f"{BASE}/{created['id']}", json=body).status_code == 422
@@ -123,7 +133,18 @@ def test_patch_null_description_wipes_it(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "body", [{"quantity": -5}, {"name": ""}, {"name": None}, {"quantity": None}]
+    "body",
+    [
+        {"quantity": -5},
+        {"quantity": None},
+        {"quantity": False},  # False == 0 in Python. Not in our API.
+        {"quantity": "3"},
+        {"quantity": 2**31},  # one more than Postgres can take
+        {"name": ""},
+        {"name": None},
+        {"name": "a\x00b"},
+        {"description": "a\x00b"},
+    ],
 )
 def test_patch_rejects_bad_values(client: TestClient, body: dict[str, Any]) -> None:
     created = create(client)
@@ -216,3 +237,17 @@ def test_swagger_examples_tell_the_truth(
     url = path.replace("{item_id}", str(created["id"]))
     r = client.request(method, url, json=examples[name]["value"])
     assert r.status_code == EXPECTED[(path, method)][name]
+
+
+# --- Numbers too big for the database ----------------------------------------
+
+
+@pytest.mark.parametrize("method", ["get", "delete"])
+def test_huge_id_is_a_422_not_a_crash(client: TestClient, method: str) -> None:
+    r = client.request(method, f"{BASE}/{2**63}")
+    assert_is_documented_error(r, 422, "validation_error")
+
+
+def test_huge_offset_is_a_422_not_a_crash(client: TestClient) -> None:
+    r = client.get(f"{BASE}/", params={"offset": 2**63})
+    assert_is_documented_error(r, 422, "validation_error")

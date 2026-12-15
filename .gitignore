@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 dist/
 
 # Local databases and secrets. If you commit your .env, I'm not mad, just disappointed.
