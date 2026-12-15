@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1](https://github.com/gyunix/f0rg3/compare/v0.1.0...v0.1.1) (2026-12-15)
+
+
+### Documentation
+
+* claude.md goes public, personal notes stay home ([5b540f6](https://github.com/gyunix/f0rg3/commit/5b540f62358861281a0ffca02ff794d2efd7d9b2))
+* turns out docs do release ([4503c53](https://github.com/gyunix/f0rg3/commit/4503c536dcdecafbfdfab2e38bc54cb806754281))
+* where to yell if you find a hole ([ee5e32a](https://github.com/gyunix/f0rg3/commit/ee5e32ad3373e83f0f2017dafcde65c7e392dd1d))
+* you may copy this, legally now ([9e2185a](https://github.com/gyunix/f0rg3/commit/9e2185ad46f6576a9bc71bfa2287ee755ffb14b7))
+
 ## [0.1.0](https://github.com/gyunix/f0rg3/compare/v0.1.0...v0.1.0) (2026-12-15)
 
 
