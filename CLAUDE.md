@@ -55,7 +55,7 @@ src/f0rg3/
   api/responses.py      NOT_FOUND (per route) and VALIDATION_ERROR (on the router) for `responses=`
   api/routes/item.py    APIRouter(prefix="/items"), get_or_404, the six CRUD routes
 alembic/                env.py reads URL from settings; versions/ holds migrations
-tests/conftest.py       `client` fixture (in-memory SQLite + StaticPool), `alembic_config` fixture
+tests/conftest.py       `fake_session` (in-memory SQLite + StaticPool), `client` (uses it), `alembic_config`
 tests/test_items.py     CRUD behavior + Swagger example checks
 tests/test_app.py       health, docs toggle, operation ids, migration check at startup
 tests/test_migrations.py  migrations == models, and downgrade works
@@ -165,6 +165,8 @@ Deliberate typos go in `[tool.typos.default.extend-words]`.
   `$.package[?(@.name.value=='f0rg3')].version`. The `.value` is required (tested against release-please 17).
 - `uv audit` is a preview command: it needs `--preview-features audit-command`.
 - A logging test must build its app inside the test (not in a fixture), so the handler writes to the stdout capsys watches.
+- A test that builds its own app and hits the database must override `get_session` with `fake_session`.
+  Otherwise it reads the local `app.db`: green on your machine, red in CI.
 
 ## Out of scope unless asked
 

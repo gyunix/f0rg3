@@ -1,10 +1,13 @@
 import json
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlmodel import Session
 
 from f0rg3.api.app import create_app
 from f0rg3.config.settings import Settings
+from f0rg3.db.session import get_session
 
 URL = "/api/v1/items/999"
 
@@ -27,11 +30,13 @@ def test_weird_incoming_request_id_is_replaced(client: TestClient, bad: str) -> 
 
 
 def test_every_log_line_is_json_and_carries_the_request_id(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], fake_session: Callable[[], Iterator[Session]]
 ) -> None:
     # Build the app inside the test: logging grabs stdout when it's set up,
     # and we want the stdout capsys is watching.
-    client = TestClient(create_app(Settings(log_format="json", check_migrations=False)))
+    app = create_app(Settings(log_format="json", check_migrations=False))
+    app.dependency_overrides[get_session] = fake_session
+    client = TestClient(app)
     r = client.get(URL, headers={"X-Request-ID": "abc123"})
     assert r.status_code == 404
 

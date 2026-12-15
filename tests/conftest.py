@@ -10,9 +10,13 @@ from sqlmodel.pool import StaticPool
 from f0rg3.api.app import app
 from f0rg3.db.session import get_session
 
+SessionFactory = Callable[[], Iterator[Session]]
+
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def fake_session() -> SessionFactory:
+    """Stands in for get_session. Any test that builds its own app needs it too,
+    or it quietly reads your local app.db and only passes on your machine."""
     # Fresh in-memory SQLite for every test. StaticPool keeps the same
     # connection across threads, otherwise each thread gets its own empty
     # database and you lose an afternoon wondering where your table went.
@@ -26,7 +30,12 @@ def client() -> Iterator[TestClient]:
         with Session(engine) as session:
             yield session
 
-    app.dependency_overrides[get_session] = override_session
+    return override_session
+
+
+@pytest.fixture
+def client(fake_session: SessionFactory) -> Iterator[TestClient]:
+    app.dependency_overrides[get_session] = fake_session
     yield TestClient(app)
     app.dependency_overrides.clear()
 
