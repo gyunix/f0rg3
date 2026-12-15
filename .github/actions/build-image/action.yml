@@ -75,6 +75,7 @@ runs:
         ENV PATH="/app/.venv/bin:$PATH" \
             PYTHONUNBUFFERED=1 \
             APP_LOG_FORMAT=json \
+            APP_DOCS_ENABLED=false \
             APP_DB_URL=sqlite:////app/data/app.db
         USER 65532:65532
         VOLUME ["/app/data"]
@@ -123,6 +124,11 @@ runs:
         curl -sf -X POST http://127.0.0.1:8000/api/v1/items/ \
           -H 'content-type: application/json' -d '{"name": "Smoke test", "quantity": 1}'
         echo
+
+        # The docs are off in the image. If Swagger answers, someone undid that.
+        docs=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/docs)
+        echo "docs: $docs"
+        [ "$docs" = 404 ] || { echo "Swagger is on in the image, it shouldn't be"; exit 1; }
 
         # Wait for Docker's own healthcheck to agree.
         for _ in $(seq 1 30); do
