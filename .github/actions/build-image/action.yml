@@ -1,0 +1,145 @@
+# The image recipe lives here, and only here. There's no Dockerfile in the repo
+# on purpose: the image is a CI product, built the same way every time.
+# Want to build it locally anyway? See "The image" in DEVELOPER.md.
+#
+# This action builds the image, loads it into the local Docker, smoke tests it
+# and scans it. It never pushes. Publishing is the release workflow's job.
+
+name: Build image
+description: Build the distroless image, smoke test it, scan it.
+
+inputs:
+  tag:
+    description: Local tag for the built image.
+    required: true
+
+outputs:
+  dockerfile:
+    description: Path to the generated Dockerfile, for a second build that pushes.
+    value: ${{ steps.dockerfile.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Write the Dockerfile
+      id: dockerfile
+      shell: bash
+      run: |
+        path="$RUNNER_TEMP/Dockerfile"
+        cat > "$path" <<'DOCKERFILE'
+        # Every base image is pinned by digest. A tag can be moved under your feet,
+        # a digest can't. Updating them is a manual job, see DEVELOPER.md.
+
+        # uv itself. Same version as required-version in pyproject.toml.
+        FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+
+        # Build stage: Debian 13, same glibc as the distroless runtime below.
+        FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
+        COPY --from=uv /uv /usr/local/bin/uv
+        ENV UV_COMPILE_BYTECODE=1 \
+            UV_LINK_MODE=copy \
+            UV_PYTHON_INSTALL_DIR=/python \
+            UV_PYTHON_PREFERENCE=only-managed
+        WORKDIR /app
+
+        # Python first, from .python-version. uv checks the download's hash.
+        COPY .python-version pyproject.toml uv.lock ./
+        RUN --mount=type=cache,target=/root/.cache/uv uv python install
+        # The standalone Python ships pip (with an old vendored setuptools that
+        # scanners rightly complain about). uv installs everything, so pip goes.
+        RUN rm -rf /python/cpython-*/lib/python3.*/site-packages/pip* \
+                   /python/cpython-*/lib/python3.*/ensurepip/_bundled
+
+        # Dependencies next, in their own layer, so code changes don't reinstall
+        # the world. --locked: if uv.lock is stale, the build fails. Good.
+        RUN --mount=type=cache,target=/root/.cache/uv \
+            uv sync --locked --no-dev --no-editable --no-install-project
+
+        # Then the project itself, installed for real (not editable).
+        COPY README.md alembic.ini ./
+        COPY alembic ./alembic
+        COPY src ./src
+        RUN --mount=type=cache,target=/root/.cache/uv \
+            uv sync --locked --no-dev --no-editable
+        RUN mkdir -p /app/data
+
+        # Runtime: distroless. No shell, no package manager, no curl, nothing to
+        # poke at. Just glibc, our Python and our venv.
+        FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+        COPY --from=build /python /python
+        COPY --from=build /app/.venv /app/.venv
+        COPY --from=build /app/alembic /app/alembic
+        COPY --from=build /app/alembic.ini /app/alembic.ini
+        COPY --from=build --chown=65532:65532 /app/data /app/data
+        WORKDIR /app
+        ENV PATH="/app/.venv/bin:$PATH" \
+            PYTHONUNBUFFERED=1 \
+            APP_LOG_FORMAT=json \
+            APP_DB_URL=sqlite:////app/data/app.db
+        USER 65532:65532
+        VOLUME ["/app/data"]
+        EXPOSE 8000
+        # No curl in here, so Python does the knocking.
+        HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+            CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+        # Migrations are not run here on purpose: run `alembic upgrade head` as a
+        # one-off container before starting. Ten replicas racing to migrate is not a vibe.
+        CMD ["uvicorn", "f0rg3.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+        DOCKERFILE
+        echo "path=$path" >> "$GITHUB_OUTPUT"
+
+    - name: Set up Buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+    - name: Build
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+      with:
+        context: .
+        file: ${{ steps.dockerfile.outputs.path }}
+        platforms: linux/amd64
+        load: true
+        push: false
+        tags: ${{ inputs.tag }}
+
+    - name: Smoke test
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        volume="smoke-$RANDOM"
+        cleanup() { docker rm -f smoke >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null 2>&1 || true; }
+        trap cleanup EXIT
+
+        docker volume create "$volume" >/dev/null
+        docker run --rm -v "$volume:/app/data" "$IMAGE" alembic upgrade head
+        docker run -d --name smoke -p 8000:8000 -v "$volume:/app/data" "$IMAGE" >/dev/null
+
+        for _ in $(seq 1 30); do
+          curl -sf http://127.0.0.1:8000/health >/dev/null && break
+          sleep 1
+        done
+        curl -sf http://127.0.0.1:8000/health
+        curl -sf -X POST http://127.0.0.1:8000/api/v1/items/ \
+          -H 'content-type: application/json' -d '{"name": "Smoke test", "quantity": 1}'
+        echo
+
+        # Wait for Docker's own healthcheck to agree.
+        for _ in $(seq 1 30); do
+          status=$(docker inspect -f '{{.State.Health.Status}}' smoke)
+          [ "$status" = healthy ] && break
+          sleep 2
+        done
+        echo "health: $status"
+        [ "$status" = healthy ] || { docker logs smoke; exit 1; }
+
+    - name: Scan for vulnerabilities
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+      with:
+        image-ref: ${{ inputs.tag }}
+        version: v0.76.2
+        # Fail on HIGH and CRITICAL issues that have a fix. Unfixable ones would
+        # just make CI red forever for nothing.
+        severity: HIGH,CRITICAL
+        ignore-unfixed: true
+        exit-code: "1"
