@@ -1,0 +1,174 @@
+# CLAUDE.md
+
+Context for Claude sessions in this repo. Humans: you want DEVELOPER.md.
+
+## What this repo is
+
+`f0rg3` (say "forge") is a **reference repo**: a small, complete FastAPI + SQLModel API that the owner
+copies from when starting new projects. It is not a generator (no Copier, no cookiecutter).
+Every pattern here is meant to be copied, so consistency and clarity matter more than features.
+The only resource is a deliberately boring `Item` (name, description, quantity). Keep it boring.
+
+## Stack
+
+- Python 3.14, managed with **uv** (`uv_build` backend, `src/` layout)
+- FastAPI, SQLModel (on SQLAlchemy 2.1), pydantic v2, pydantic-settings
+- Alembic for migrations, SQLite by default (`sqlite:///app.db`), Postgres-ready via `APP_DB_URL`
+- structlog for logs
+- pytest + FastAPI TestClient (needs `httpx2`, not `httpx`)
+- ruff (lint + format), pyright (standard mode), pre-commit, GitHub Actions CI
+- Image: distroless (`gcr.io/distroless/cc-debian13:nonroot`) + uv-installed Python, built only in CI, pushed to GHCR
+- Releases: release-please (Conventional Commits), image published with SBOM, provenance and attestation
+
+## Commands
+
+```bash
+uv sync                               # install
+uv run alembic upgrade head           # migrate (required before starting)
+uv run f0rg3                          # run on :8000 with reload
+uv run pytest                         # tests
+uv run pre-commit run --all-files     # commit hooks: gitleaks, file checks, uv-lock, ruff, zizmor, typos
+uv run pre-commit run --all-files --hook-stage pre-push   # pyright + pytest
+uv run alembic revision --autogenerate -m "..."   # new migration after a model change
+uv audit --locked --preview-features audit-command   # known vulnerabilities in the lockfile
+uvx zizmor==1.33.1 --offline .github              # audit the workflows (must stay clean)
+```
+
+Before saying something is done: run both pre-commit commands above. Everything must be clean.
+
+## Layout
+
+```
+src/f0rg3/
+  main.py               entry point (`f0rg3` script), runs uvicorn
+  logging.py            setup_logging(config): structlog + stdlib through one renderer (console or json)
+  config/settings.py    Settings (BaseSettings, env prefix APP_), module-level `settings`
+  db/session.py         module-level `engine`, get_session() dependency
+  db/migrations.py      check_database_is_migrated(db_url, alembic_ini), used at startup
+  models/__init__.py    imports every table model (Alembic needs this)
+  models/item.py        ItemBase / Item / ItemCreate / ItemRead / ItemUpdate
+  models/error.py       ErrorResponse {code, detail, request_id}, FieldError, ValidationErrorResponse (+ errors)
+  api/app.py            create_app(config): DESCRIPTION, lifespan, middleware, error handlers, /health; `app = create_app()`
+  api/errors.py         AppError, NotFoundError, register_error_handlers()
+  api/middleware.py     RequestIdMiddleware (pure ASGI): X-Request-ID, contextvars, one "request" log line
+  api/deps.py           SessionDep = Annotated[Session, Depends(get_session)]
+  api/responses.py      NOT_FOUND (per route) and VALIDATION_ERROR (on the router) for `responses=`
+  api/routes/item.py    APIRouter(prefix="/items"), get_or_404, the six CRUD routes
+alembic/                env.py reads URL from settings; versions/ holds migrations
+tests/conftest.py       `client` fixture (in-memory SQLite + StaticPool), `alembic_config` fixture
+tests/test_items.py     CRUD behavior + Swagger example checks
+tests/test_app.py       health, docs toggle, operation ids, migration check at startup
+tests/test_migrations.py  migrations == models, and downgrade works
+tests/test_errors.py    error shapes: 404, 405, 422 without input, 500 without internals
+tests/test_logging.py   request id header and JSON log lines
+.github/actions/build-image/action.yml   THE image recipe (Dockerfile written in a heredoc), smoke test, Trivy
+.github/workflows/ci.yml        check (uv lock/audit, commit hooks, pyright, pytest), zizmor, image build
+.github/workflows/release.yml   release-please, then build + push to GHCR + attestation
+.github/dependabot.yml          uv + actions, 7-day cooldown
+release-please-config.json, .release-please-manifest.json
+```
+
+## Conventions (follow them, they are the point of the repo)
+
+**Models.** One resource = five models:
+- `XBase` holds the shared fields;
+- `X(table=True)` is the table, with `id: int | None = Field(default=None, primary_key=True)`;
+- `XCreate` is the body for POST and PUT, `extra="forbid"`;
+- `XRead` is the response, with a required `id`;
+- `XUpdate` is the body for PATCH: all fields optional, does **not** inherit `XBase`, same constraints, `extra="forbid"`, plus a `mode="before"` validator rejecting explicit `null` on NOT NULL columns.
+
+**Field docs.** SQLModel's `Field` has no `examples` parameter: use `schema_extra={"examples": [...]}`.
+Pydantic's `Field` (in `models/error.py`) does take `examples=` directly.
+
+**Routes.**
+- Plain `def`, never `async def`: the session is synchronous.
+- Function name = operation_id (`create_x`, `list_xs`, `get_x`, `replace_x`, `patch_x`, `delete_x`).
+- Every route on `/{id}` gets `responses={**NOT_FOUND}` and uses `get_or_404`.
+- PATCH uses `model_dump(exclude_unset=True)` + `sqlmodel_update`. PUT uses a full `model_dump()`.
+- DELETE returns 204 with no body.
+- List routes paginate with `offset` (≥ 0) and `limit` (1 to 100, default 20), ordered by id.
+- Request bodies carry `Body(openapi_examples=...)`.
+
+**Swagger examples are tested.** `EXPECTED` in `tests/test_items.py` maps every named example to
+its status code. Adding or renaming an example means updating `EXPECTED`.
+Never put `None` in an `openapi_examples` value: FastAPI strips it from the OpenAPI output, so the
+example silently changes meaning. Test null cases in plain tests instead.
+
+**Schema changes.** Alembic only. Never call `create_all()` in app code (tests may, on in-memory SQLite).
+After changing a model:
+- generate a migration, then read it;
+- import any new table model in `models/__init__.py`;
+- `test_migrations.py` fails if the models and the migrations drift apart.
+
+**Settings.** New knobs go in `Settings` with an `APP_` env var. Add them to `.env.example` too.
+`create_app(config)` takes a `Settings`, so tests build apps with custom settings instead of patching.
+
+**Errors.**
+- Raise `NotFoundError(...)` or another `AppError` subclass (with its own `status_code` and `code`), never `HTTPException`.
+- Every error body is `{"code", "detail", "request_id"}`, plus `errors` for 422.
+- Never put internals (tracebacks, `input`, `ctx`) in a response.
+- Routes on `/{id}` declare `responses={**NOT_FOUND}`. `VALIDATION_ERROR` is declared once, on the router.
+
+**Logs.**
+- Use `structlog.get_logger(__name__)`. The request id is added automatically through contextvars.
+- Bind extra per-request context with `bind_contextvars`.
+
+**Supply chain (don't loosen any of it).**
+- `uv.lock` + `--locked` everywhere.
+- `[tool.uv]` keeps `exclude-newer = "7 days"`, `no-build = true`, one explicit PyPI index and `required-version`.
+- Dependency floors in `pyproject.toml` stay loose (`>=X.Y`). A floor newer than 7 days won't resolve.
+- GitHub Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment, and in-repo actions use `$/`.
+- `permissions: {}` at the workflow level, commented job-level permissions, `persist-credentials: false`.
+- Base images in the recipe are pinned by digest.
+
+**Image.**
+- **Never add a Dockerfile to the repo.** The recipe lives only in `.github/actions/build-image/action.yml`.
+- Migrations run as a one-off container, never in the entrypoint.
+
+**Commits.** Conventional Commits (`feat:`, `fix:`, `chore:`...): release-please derives versions from them.
+- After the type: short, human, same tone as the comments (`ci: let the robots do the boring part`).
+- One logical step per commit. The commit-msg hook checks the format.
+
+**Hooks.** Never commit with `--no-verify`. Hook revs are frozen SHAs at least 7 days old.
+Keep the ruff, uv and zizmor hook versions in sync with `uv.lock`, `required-version` and `ci.yml`.
+Deliberate typos go in `[tool.typos.default.extend-words]`.
+
+## Writing style (important)
+
+- **Everything in the repo is English**: code, comments, docstrings, Swagger text, docs, commit messages.
+  The owner chats in French; answer in French, write files in English.
+- **Comment tone**: a chill, laid-back colleague who explains simply and gently treats the reader
+  like they're a bit slow ("Not found? 404. That's it. That's the logic.").
+  - Humor stays light and rare, about one touch per file. Nerd references stay discreet.
+  - Never mean, at most a mild swear.
+  - Every comment must still be useful with the joke removed.
+  - Comments explain *why*, never paraphrase the code.
+- **API responses stay plain** (`"Item not found"`). The jokes live in comments, docs and the Swagger description.
+- **No AI-flavored writing**: no emojis, no "robust/seamless/comprehensive/leverage", no walls of bullet points.
+
+## Gotchas already hit
+
+- The app refuses to start on an unmigrated database (`DatabaseNotMigratedError`). The fix is
+  `uv run alembic upgrade head`, not disabling the check. `APP_CHECK_MIGRATIONS=false` exists for edge cases only.
+- In-memory SQLite in tests needs `StaticPool` + `check_same_thread=False`. Without them, each thread gets its own empty database.
+- ruff sees the local `alembic/` folder and thinks `alembic` is first-party. `known-third-party = ["alembic"]` fixes it, so keep it.
+- Migrations import `sqlmodel.sql.sqltypes` (not plain `sqlmodel`), otherwise pyright flags `sqlmodel.sql`.
+  The template `alembic/script.py.mako` already does this.
+- `render_as_batch=True` in `alembic/env.py` is for SQLite's limited ALTER TABLE. Keep it.
+- `@asynccontextmanager` functions are annotated `-> AsyncGenerator[None]`, not `AsyncIterator` (deprecated in typeshed).
+- Don't import from `tests.conftest` or between test modules: `tests/` is not a package. Share helpers through fixtures.
+- `alembic/env.py` calls `fileConfig(..., disable_existing_loggers=False)`. Without it, running migrations from
+  Python (the tests do) silently mutes the app's loggers.
+- uvicorn's access log is muted on purpose in `setup_logging`: the middleware logs requests with the request id.
+- The standalone Python ships pip with an old vendored setuptools that Trivy flags. The recipe deletes pip from the image.
+- release-please bumps the version in `uv.lock` through a `toml` updater whose jsonpath is
+  `$.package[?(@.name.value=='f0rg3')].version`. The `.value` is required (tested against release-please 17).
+- `uv audit` is a preview command: it needs `--preview-features audit-command`.
+- A logging test must build its app inside the test (not in a fixture), so the handler writes to the stdout capsys watches.
+
+## Out of scope unless asked
+
+- Authentication.
+- BigQuery: the intended pattern is Postgres for the API + replication to BigQuery (EXTERNAL_QUERY or Datastream).
+  The API never writes to both databases.
+- Committing: only when the owner asks.
