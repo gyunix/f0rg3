@@ -29,5 +29,7 @@ def check_database_is_migrated(db_url: str, alembic_ini: str) -> None:
         found = ", ".join(sorted(current)) or "nothing, it's empty"
         raise DatabaseNotMigratedError(
             f"The database isn't migrated (at: {found}, expected: {', '.join(sorted(heads))}). "
-            "Run `uv run alembic upgrade head` and try again. It's one command, you got this."
+            "Run `alembic upgrade head` and try again (`uv run alembic upgrade head` from the "
+            "sources). It's one command, you got this. Already did, in Docker? Then both "
+            "containers need the same volume, on /app/data."
         )

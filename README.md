@@ -59,6 +59,9 @@ to both commands. `/health` says the app is alive, `/ready` says the database an
 Logs come out as JSON. Swagger is off, strangers don't need a map. Want it anyway? Add
 `-e APP_DOCS_ENABLED=true`. The data lives in the `api-data` volume. Don't lose it.
 
+The volume goes on `/app/data`. Not `/app`. On `/app`, your database disappears with every container, and
+the volume keeps a copy of the old code that runs instead of the new one after an update.
+
 ## Releasing
 
 Write commit messages like `feat: add orders` or `fix: handle empty names`
